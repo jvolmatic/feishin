@@ -11,6 +11,7 @@ import {
     getAlbumTracks as getYouTubeMusicAlbumTracks,
     getArtistAlbums as getYouTubeMusicArtistAlbums,
     getArtistDetail as getYouTubeMusicArtistDetail,
+    getArtistTopSongs as getYouTubeMusicArtistTopSongs,
     searchArtists as searchYouTubeMusicArtists,
 } from './providers/youtube-music';
 
@@ -22,6 +23,7 @@ import {
     ExternalArtistAlbumResult,
     ExternalArtistDetail,
     ExternalArtistSearchResult,
+    ExternalTopSong,
     LibraryItem,
     ServerType,
 } from '/@/shared/types/domain-types';
@@ -175,6 +177,19 @@ ipcMain.handle(
         } catch (error) {
             log.warn('Failed to fetch external artist detail', error);
             return null;
+        }
+    },
+);
+
+ipcMain.handle(
+    'external-artist-top-songs',
+    async (_event, artistName: string): Promise<ExternalTopSong[]> => {
+        try {
+            return await getYouTubeMusicArtistTopSongs(artistName);
+        } catch (error) {
+            // Only the message: the full axios error is huge and logging it stalls the app.
+            log.warn('Failed to fetch external artist top songs', String(error));
+            return [];
         }
     },
 );

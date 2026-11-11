@@ -32,7 +32,9 @@ export const trackDownloadId = (albumId: string, trackNumber: number) =>
 export const openDownloadModal = (
     target: ExternalDownloadTarget,
     title: string,
-    extra: Pick<DownloadAlbumRequest, 'items' | 'onlyTitles' | 'skipTitles'> & { id?: string } = {},
+    extra: Pick<DownloadAlbumRequest, 'items' | 'onlyTitles' | 'skipTitles' | 'videoId'> & {
+        id?: string;
+    } = {},
 ) =>
     openModal({
         children: (

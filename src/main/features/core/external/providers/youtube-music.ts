@@ -10,6 +10,7 @@ import {
     ExternalArtistAlbumResult,
     ExternalArtistDetail,
     ExternalArtistSearchResult,
+    ExternalTopSong,
     LibraryItem,
     ServerType,
 } from '/@/shared/types/domain-types';
@@ -193,26 +194,33 @@ export const getAlbumTrackPlays = async (
     );
     if (!match) return [];
 
+    const results: ExternalAlbumTrackPlays[] = [];
+    await mapWithConcurrency((await client.getAlbum(match.albumId)).songs, 4, async (song) => {
+        const plays = await getVideoPlays(client, song.videoId);
+        if (plays !== null) results.push({ plays, title: song.name });
+    });
+
+    return results;
+};
+
+/** View count of a video, read from its video details. */
+const getVideoPlays = async (client: YTMusic, videoId: string): Promise<null | number> => {
     const request = (
         client as unknown as {
             constructRequest: (endpoint: string, body: object) => Promise<unknown>;
         }
     ).constructRequest;
 
-    const results: ExternalAlbumTrackPlays[] = [];
-    await mapWithConcurrency((await client.getAlbum(match.albumId)).songs, 4, async (song) => {
-        try {
-            const data = (await request.call(client, 'player', { videoId: song.videoId })) as {
-                videoDetails?: { viewCount?: string };
-            };
-            const plays = Number(data.videoDetails?.viewCount);
-            if (Number.isFinite(plays)) results.push({ plays, title: song.name });
-        } catch (error) {
-            log.warn('Failed to fetch YouTube Music track plays', error);
-        }
-    });
-
-    return results;
+    try {
+        const data = (await request.call(client, 'player', { videoId })) as {
+            videoDetails?: { viewCount?: string };
+        };
+        const plays = Number(data.videoDetails?.viewCount);
+        return Number.isFinite(plays) ? plays : null;
+    } catch (error) {
+        log.warn('Failed to fetch YouTube Music track plays', error);
+        return null;
+    }
 };
 
 export const getArtistAlbums = async ({
@@ -395,4 +403,117 @@ export const getAlbumTracks = async (
         number: index + 1,
         title: song.name,
     }));
+};
+
+const MAX_TOP_SONGS = 50;
+
+type RawArtistSong = {
+    album: null | { name: string };
+    duration: null | number;
+    name: string;
+    thumbnails: Array<{ url: string; width: number }>;
+    videoId: string;
+};
+
+/** Every value stored under `key`, at any depth of `value`. */
+const findAll = (value: unknown, key: string, out: any[] = []): any[] => {
+    if (value && typeof value === 'object') {
+        for (const [entryKey, entry] of Object.entries(value)) {
+            if (entryKey === key) out.push(entry);
+            findAll(entry, key, out);
+        }
+    }
+    return out;
+};
+
+const parseDuration = (text?: string) =>
+    text ? text.split(':').reduce((total, part) => total * 60 + Number(part), 0) || null : null;
+
+/**
+ * First page (about 100) of the artist's "Songs" playlist, most played first. getArtistSongs()
+ * and getPlaylistVideos() are not used: their continuation request is broken (YouTube answers 400).
+ */
+const getArtistSongsFirstPage = async (
+    client: YTMusic,
+    artistId: string,
+): Promise<RawArtistSong[]> => {
+    const request = (
+        client as unknown as {
+            constructRequest: (endpoint: string, body: object) => Promise<unknown>;
+        }
+    ).constructRequest;
+
+    const artistData = await request.call(client, 'browse', { browseId: artistId });
+    const browseId = findAll(findAll(artistData, 'musicShelfRenderer')[0]?.title, 'browseId')[0];
+    if (typeof browseId !== 'string') return [];
+
+    const songsData = await request.call(client, 'browse', { browseId });
+    return findAll(songsData, 'musicResponsiveListItemRenderer').flatMap((item) => {
+        const runs = findAll(item.flexColumns, 'runs').flat();
+        const videoId = item.playlistItemData?.videoId;
+        if (!videoId || !runs[0]?.text) return [];
+        const album = runs.find(
+            (run) =>
+                run.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs
+                    ?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_ALBUM',
+        );
+        return [
+            {
+                album: album ? { name: album.text } : null,
+                duration: parseDuration(findAll(item.fixedColumns, 'runs').flat()[0]?.text),
+                name: runs[0].text,
+                thumbnails: findAll(item.thumbnail, 'thumbnails').flat(),
+                videoId,
+            },
+        ];
+    });
+};
+
+/** The artist's most popular songs, most played first. */
+export const getArtistTopSongs = async (artistName: string): Promise<ExternalTopSong[]> => {
+    if (!artistName) return [];
+
+    const client = new YTMusic();
+    await client.initialize();
+
+    const artist = (await client.searchArtists(artistName)).find(
+        (result) => normalizeName(result.name) === normalizeName(artistName),
+    );
+    if (!artist) return [];
+
+    let songs: RawArtistSong[] = [];
+    try {
+        songs = await getArtistSongsFirstPage(client, artist.artistId);
+    } catch (error) {
+        log.warn('Failed to fetch YouTube Music artist songs, using top songs', error);
+    }
+    // The artist page's own top songs shelf, only about 5 songs.
+    if (songs.length === 0) songs = (await client.getArtist(artist.artistId)).topSongs;
+
+    const seen = new Set<string>();
+    const results: ExternalTopSong[] = songs
+        .filter((song) => {
+            const key = normalizeName(cleanTitle(song.name));
+            if (isUnwantedTrackTitle(song.name) || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        })
+        .slice(0, MAX_TOP_SONGS)
+        .map((song) => ({
+            album: song.album?.name ?? null,
+            duration: song.duration,
+            imageUrl: upscaleImage(
+                [...song.thumbnails].sort((a, b) => b.width - a.width)[0]?.url,
+                120,
+            ),
+            plays: null,
+            title: song.name,
+            videoId: song.videoId,
+        }));
+
+    await mapWithConcurrency(results, 4, async (song) => {
+        song.plays = await getVideoPlays(client, song.videoId);
+    });
+
+    return results;
 };

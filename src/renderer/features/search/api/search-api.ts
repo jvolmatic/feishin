@@ -41,6 +41,14 @@ export const searchQueries = {
             staleTime: 1000 * 60 * 10,
         });
     },
+    externalArtistTopSongs: (artistName: string) => {
+        return queryOptions({
+            enabled: isElectron() && Boolean(artistName),
+            queryFn: () => window.api.external.getArtistTopSongs(artistName),
+            queryKey: ['search', 'externalArtistTopSongs', artistName] as const,
+            staleTime: 1000 * 60 * 60,
+        });
+    },
     search: (args: QueryHookArgs<SearchQuery>) => {
         return queryOptions({
             queryFn: ({ signal }) => {

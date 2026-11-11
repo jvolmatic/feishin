@@ -466,7 +466,9 @@ const downloadAlbum = async (request: DownloadAlbumRequest) => {
             : 'ffprobe';
 
         send({ id, stage: 'resolving' });
-        const url = await resolveAlbumUrl(request.artist, request.album);
+        const url = request.videoId
+            ? `https://music.youtube.com/watch?v=${encodeURIComponent(request.videoId)}`
+            : await resolveAlbumUrl(request.artist, request.album);
         if (!url) throw new Error('Album not found on YouTube Music.');
 
         tmp = await fs.mkdtemp(path.join(tmpdir(), 'feishin_dl_'));

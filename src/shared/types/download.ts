@@ -10,6 +10,8 @@ export interface DownloadAlbumRequest {
     onlyTitles?: string[];
     /** Tracks with these titles are dropped (already in the library). */
     skipTitles?: string[];
+    /** Downloads this single YouTube video instead of looking the album up. */
+    videoId?: string;
     year?: null | number;
 }
 

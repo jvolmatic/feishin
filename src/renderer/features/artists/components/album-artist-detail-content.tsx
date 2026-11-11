@@ -29,6 +29,11 @@ import { useAlbumTrackPlays } from '/@/renderer/features/albums/hooks/use-album-
 import { artistsQueries } from '/@/renderer/features/artists/api/artists-api';
 import { AlbumArtistGridCarousel } from '/@/renderer/features/artists/components/album-artist-grid-carousel';
 import {
+    ArtistTopSongsTable,
+    SongTableListContainer,
+    useMissingTopSongs,
+} from '/@/renderer/features/artists/components/artist-top-songs-table';
+import {
     albumToDownloadTarget,
     useExternalAlbumDownload,
 } from '/@/renderer/features/artists/hooks/use-external-album-download';
@@ -294,39 +299,6 @@ const AlbumArtistMetadataBiography = ({
     );
 };
 
-const TABLE_ROW_HEIGHT = {
-    compact: 40,
-    default: 64,
-    large: 88,
-} as const;
-
-const TABLE_HEADER_HEIGHT = 40;
-
-interface SongTableListContainerProps {
-    children: React.ReactNode;
-    enableHeader?: boolean;
-    itemCount: number;
-    maxRows?: number;
-    tableSize?: 'compact' | 'default' | 'large';
-}
-
-function getTableRowHeight(size: 'compact' | 'default' | 'large' | undefined): number {
-    return size ? TABLE_ROW_HEIGHT[size] : TABLE_ROW_HEIGHT.default;
-}
-
-const SongTableListContainer = ({
-    children,
-    enableHeader = true,
-    itemCount,
-    maxRows = 5,
-    tableSize = 'default',
-}: SongTableListContainerProps) => {
-    const rowHeight = getTableRowHeight(tableSize);
-    const headerOffset = enableHeader ? TABLE_HEADER_HEIGHT : 0;
-    const height = headerOffset + rowHeight * Math.min(itemCount, maxRows);
-    return <div style={{ height }}>{children}</div>;
-};
-
 interface AlbumArtistMetadataTopSongsProps {
     detailQuery: ReturnType<typeof useSuspenseQuery<AlbumArtistDetailResponse>>;
     order?: number;
@@ -339,14 +311,11 @@ const AlbumArtistMetadataTopSongsContent = ({
     routeId,
 }: AlbumArtistMetadataTopSongsProps) => {
     const { t } = useTranslation();
-    const [searchTerm, setSearchTerm] = useState('');
-    const [debouncedSearchTerm] = useDebouncedValue(searchTerm, 300);
     const [topSongsQueryType, setTopSongsQueryType] = useLocalStorage<'community' | 'personal'>({
         defaultValue: 'community',
         key: 'album-artist-top-songs-query-type',
     });
     const tableConfig = useSettingsStore((state) => state.lists[ItemListKey.SONG]?.table);
-    const currentSong = usePlayerSong();
     const player = usePlayer();
     const serverId = useCurrentServerId();
     const server = useCurrentServer();
@@ -426,39 +395,15 @@ const AlbumArtistMetadataTopSongsContent = ({
         [songsWithPlays, topSongsCount],
     );
 
-    const columns = useMemo(() => {
-        return tableConfig?.columns || [];
-    }, [tableConfig?.columns]);
-
-    const filteredSongs = useMemo(() => {
-        return searchLibraryItems(songs, debouncedSearchTerm, LibraryItem.SONG);
-    }, [songs, debouncedSearchTerm]);
-
-    const { handleColumnReordered } = useItemListColumnReorder({
-        itemListKey: ItemListKey.SONG,
-    });
-
-    const { handleColumnResized } = useItemListColumnResize({
-        itemListKey: ItemListKey.SONG,
-    });
-
-    const overrideControls: Partial<ItemControls> = useMemo(() => {
-        return {
-            onDoubleClick: ({ index, internalState, item, meta }) => {
-                if (!item) {
-                    return;
-                }
-
-                playSongFromItemListControl({
-                    index,
-                    internalState,
-                    item: item as Song,
-                    meta,
-                    player,
-                });
-            },
-        };
-    }, [player]);
+    // YouTube Music top songs missing from the library, merged in by plays with a download button.
+    const missingTopSongs = useMissingTopSongs(routeId, detailQuery.data?.name || '');
+    const tableSongs = useMemo(
+        () =>
+            [...songs, ...missingTopSongs.songs].sort(
+                (a, b) => (b.externalPlays ?? -1) - (a.externalPlays ?? -1),
+            ),
+        [missingTopSongs.songs, songs],
+    );
 
     const handlePlay = useCallback(
         (playType: Play) => {
@@ -492,12 +437,11 @@ const AlbumArtistMetadataTopSongsContent = ({
     const hasAnyTopSongs =
         (communityTopSongsQuery.data?.items?.length ?? 0) > 0 ||
         (personalTopSongsQuery.data?.items?.length ?? 0) > 0 ||
-        externalSongs.length > 0;
+        externalSongs.length > 0 ||
+        missingTopSongs.songs.length > 0;
 
     if (!isLoading && !tableConfig) return null;
     if (!isChecking && !hasAnyTopSongs) return null;
-
-    const currentSongId = currentSong?.id;
 
     return (
         <Grid.Col order={order} span={12}>
@@ -508,7 +452,7 @@ const AlbumArtistMetadataTopSongsContent = ({
                             <TextTitle fw={700} order={3}>
                                 {t('page.albumArtistDetail.topSongs')}
                             </TextTitle>
-                            {!isLoading && <Badge>{songs.length}</Badge>}
+                            {!isLoading && <Badge>{tableSongs.length}</Badge>}
                         </Group>
                         <div className={styles.albumSectionDividerContainer}>
                             <div className={styles.albumSectionDivider} />
@@ -571,33 +515,10 @@ const AlbumArtistMetadataTopSongsContent = ({
                         <Group justify="center" py="md">
                             <Spinner container />
                         </Group>
-                    ) : tableConfig ? (
-                        <>
-                            <Group gap="sm" w="100%">
-                                <TextInput
-                                    flex={1}
-                                    leftSection={<Icon icon="search" />}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    placeholder={t('common.search')}
-                                    radius="xl"
-                                    rightSection={
-                                        searchTerm ? (
-                                            <ActionIcon
-                                                icon="x"
-                                                onClick={() => setSearchTerm('')}
-                                                size="sm"
-                                                variant="transparent"
-                                            />
-                                        ) : null
-                                    }
-                                    styles={{
-                                        input: {
-                                            background: 'transparent',
-                                            border: '1px solid rgba(255, 255, 255, 0.05)',
-                                        },
-                                    }}
-                                    value={searchTerm}
-                                />
+                    ) : (
+                        <ArtistTopSongsTable
+                            songs={tableSongs}
+                            toolbar={
                                 <SegmentedControl
                                     data={[
                                         {
@@ -615,66 +536,9 @@ const AlbumArtistMetadataTopSongsContent = ({
                                     size="xs"
                                     value={topSongsQueryType}
                                 />
-                                <ListConfigMenu
-                                    displayTypes={[
-                                        { hidden: true, value: ListDisplayType.GRID },
-                                        ...SONG_DISPLAY_TYPES,
-                                    ]}
-                                    listKey={ItemListKey.SONG}
-                                    optionsConfig={{
-                                        table: {
-                                            itemsPerPage: { hidden: true },
-                                            pagination: { hidden: true },
-                                        },
-                                    }}
-                                    tableColumnsData={SONG_TABLE_COLUMNS}
-                                />
-                            </Group>
-                            {filteredSongs.length > 0 ? (
-                                <SongTableListContainer
-                                    enableHeader={tableConfig.enableHeader}
-                                    itemCount={filteredSongs.length}
-                                    maxRows={5}
-                                    tableSize={tableConfig.size}
-                                >
-                                    <ItemTableList
-                                        activeRowId={currentSongId}
-                                        autoFitColumns={tableConfig.autoFitColumns}
-                                        CellComponent={ItemTableListColumn}
-                                        columns={columns}
-                                        data={filteredSongs}
-                                        enableAlternateRowColors={
-                                            tableConfig.enableAlternateRowColors
-                                        }
-                                        enableDrag
-                                        enableDragScroll={false}
-                                        enableExpansion={false}
-                                        enableHeader={tableConfig.enableHeader}
-                                        enableHorizontalBorders={
-                                            tableConfig.enableHorizontalBorders
-                                        }
-                                        enableRowHoverHighlight={
-                                            tableConfig.enableRowHoverHighlight
-                                        }
-                                        enableSelection
-                                        enableSelectionDialog={false}
-                                        enableVerticalBorders={tableConfig.enableVerticalBorders}
-                                        itemType={LibraryItem.SONG}
-                                        onColumnReordered={handleColumnReordered}
-                                        onColumnResized={handleColumnResized}
-                                        overrideControls={overrideControls}
-                                        size={tableConfig.size}
-                                    />
-                                </SongTableListContainer>
-                            ) : (
-                                <Center py="xl" w="100%">
-                                    <Text fw={500} isMuted isNoSelect size="sm">
-                                        {t('common.noResultsFromQuery')}
-                                    </Text>
-                                </Center>
-                            )}
-                        </>
-                    ) : null}
+                            }
+                        />
+                    )}
                 </Stack>
             </section>
         </Grid.Col>

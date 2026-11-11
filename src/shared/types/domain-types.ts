@@ -317,6 +317,17 @@ export type ExternalArtistSearchResult = {
     name: string;
 };
 
+/** A popular song of an artist on YouTube Music. `album` is null for a standalone single. */
+export type ExternalTopSong = {
+    album: null | string;
+    duration: null | number;
+    imageUrl: null | string;
+    /** YouTube view count, null when it could not be read. */
+    plays: null | number;
+    title: string;
+    videoId: string;
+};
+
 export type Folder = {
     _itemType: LibraryItem.FOLDER;
     _serverId: string;

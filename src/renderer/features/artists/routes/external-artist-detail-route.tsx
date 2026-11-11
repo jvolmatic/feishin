@@ -15,6 +15,7 @@ import {
     getItemsPerRow,
 } from '/@/renderer/features/artists/components/album-artist-detail-content';
 import { AlbumArtistGridCarousel } from '/@/renderer/features/artists/components/album-artist-grid-carousel';
+import { ExternalArtistTopSongs } from '/@/renderer/features/artists/components/artist-top-songs-table';
 import { useRelatedArtists } from '/@/renderer/features/artists/hooks/use-related-artists';
 import { searchQueries } from '/@/renderer/features/search/api/search-api';
 import { AnimatedPage } from '/@/renderer/features/shared/components/animated-page';
@@ -171,6 +172,8 @@ const ExternalArtistDetailRoute = () => {
                                         </section>
                                     </Grid.Col>
                                 )}
+                                {/* Shares the biography's order and follows it in the DOM, so it renders right after it. */}
+                                <ExternalArtistTopSongs artistName={artistName} order={1} />
                                 <Grid.Col order={2} span={12}>
                                     <div ref={cq.ref}>
                                         {cq.isCalculated && (
@@ -186,7 +189,7 @@ const ExternalArtistDetailRoute = () => {
                                         )}
                                     </div>
                                 </Grid.Col>
-                                <Grid.Col order={3} span={12}>
+                                <Grid.Col order={4} span={12}>
                                     <AlbumArtistGridCarousel
                                         data={similarArtists}
                                         excludeIds={[`external:${artistName}`]}
