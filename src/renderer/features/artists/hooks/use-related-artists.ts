@@ -17,6 +17,9 @@ import {
 
 const normalizeName = (name: string) => name.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
+const isAlbumArtist = (artist: AlbumArtist | ExternalArtistSearchResult): artist is AlbumArtist =>
+    '_itemType' in artist;
+
 /** A stub artist for an external search result; it opens the external artist page. */
 export const createExternalArtist = (
     artist: ExternalArtistSearchResult,
@@ -109,7 +112,7 @@ export const useRelatedArtists = (artistName: string, serverRelated: AlbumArtist
             }
 
             // Server suggestions keep their own image; only the id changes so it opens the stub page.
-            if ('_itemType' in artist) {
+            if (isAlbumArtist(artist)) {
                 result.push({
                     ...artist,
                     albumCount: null,
