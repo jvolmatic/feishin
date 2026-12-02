@@ -150,7 +150,7 @@
         "semver": "^7.8.6",
         "ssh2": "^1.17.0",
         "string-to-color": "^2.2.2",
-        "taglib-wasm": "^1.8.3",
+        "taglib-wasm": "^2.4.1",
         "validate-color": "^2.2.4",
         "wavesurfer.js": "^7.12.12",
         "ws": "^8.22.2",
