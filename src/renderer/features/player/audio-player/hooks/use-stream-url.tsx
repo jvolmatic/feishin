@@ -3,7 +3,26 @@ import { useEffect, useRef } from 'react';
 
 import { api } from '/@/renderer/api';
 import { TranscodingConfig } from '/@/renderer/store';
+import { logger } from '/@/renderer/utils/logger';
+import { toast } from '/@/shared/components/toast/toast';
 import { QueueSong } from '/@/shared/types/domain-types';
+import { getExternalVideoId, isExternalSongId } from '/@/shared/utils/external-song';
+
+/**
+ * A song only on YouTube Music plays from the local preview cache, or streams from YouTube
+ * while it is being cached. mpv takes the file path or stream URL as is; the web player loads
+ * both through the `feishin-media` protocol.
+ */
+const getExternalSongUrl = async (song: QueueSong, forMpv: boolean) => {
+    const videoId = getExternalVideoId(song.id);
+    const result = await window.api.preview.resolve(videoId);
+    if (result.path) return forMpv ? result.path : `feishin-media://cache/${videoId}.m4a`;
+    if (result.url) return forMpv ? result.url : `feishin-media://stream/${videoId}`;
+
+    logger.error('Failed to load external song', { error: result.error, videoId });
+    toast.error({ message: result.error, title: song.name });
+    throw new Error(result.error);
+};
 
 export function useSongUrl(
     song: QueueSong | undefined,
@@ -18,16 +37,18 @@ export function useSongUrl(
     const { data: queryStreamUrl } = useQuery({
         enabled: Boolean(song?._serverId) && !shouldReusePrior,
         queryFn: () =>
-            api.controller.getStreamUrl({
-                apiClientProps: { serverId: song!._serverId },
-                query: {
-                    bitrate: transcode.bitrate,
-                    format: transcode.format,
-                    id: song!.id,
-                    maxSampleRate: transcode.maxSampleRate,
-                    transcode: transcode.enabled ?? false,
-                },
-            }),
+            isExternalSongId(song!.id)
+                ? getExternalSongUrl(song!, false)
+                : api.controller.getStreamUrl({
+                      apiClientProps: { serverId: song!._serverId },
+                      query: {
+                          bitrate: transcode.bitrate,
+                          format: transcode.format,
+                          id: song!.id,
+                          maxSampleRate: transcode.maxSampleRate,
+                          transcode: transcode.enabled ?? false,
+                      },
+                  }),
         queryKey: [
             song?._serverId,
             'stream-url',
@@ -37,6 +58,8 @@ export function useSongUrl(
             shouldReusePrior ? 'reuse-prior' : transcode.maxSampleRate,
             shouldReusePrior ? 'reuse-prior' : transcode.enabled,
         ] as const,
+        // A failed yt-dlp fetch is not worth repeating (and toasting) three more times.
+        retry: isExternalSongId(song?.id) ? false : undefined,
         staleTime: 60 * 1000,
     });
 
@@ -70,6 +93,8 @@ export const getSongUrl = async (
     forRenderer?: boolean,
     startTime?: number,
 ) => {
+    if (isExternalSongId(song.id)) return getExternalSongUrl(song, !forRenderer);
+
     const url = await api.controller.getStreamUrl({
         apiClientProps: { serverId: song._serverId },
         query: {

@@ -13,6 +13,7 @@ import {
     ExternalArtistAlbumResult,
     ExternalArtistDetail,
     ExternalArtistSearchResult,
+    ExternalSongSearchResult,
     ExternalTopSong,
 } from '/@/shared/types/domain-types';
 
@@ -27,6 +28,9 @@ const getPopularAlbums = (query: ExternalPopularAlbumsQuery): Promise<Album[]> =
 
 const searchArtists = (query: string): Promise<ExternalArtistSearchResult[]> =>
     ipcRenderer.invoke('external-search-artists', query);
+
+const searchSongs = (query: string): Promise<ExternalSongSearchResult[]> =>
+    ipcRenderer.invoke('external-search-songs', query);
 
 const getArtistDetail = (name: string): Promise<ExternalArtistDetail | null> =>
     ipcRenderer.invoke('external-artist-detail', name);
@@ -48,4 +52,5 @@ export const external = {
     getArtistTopSongs,
     getPopularAlbums,
     searchArtists,
+    searchSongs,
 };

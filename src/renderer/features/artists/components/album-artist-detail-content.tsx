@@ -39,6 +39,7 @@ import {
 } from '/@/renderer/features/artists/hooks/use-external-album-download';
 import { useRelatedArtists } from '/@/renderer/features/artists/hooks/use-related-artists';
 import { getDownloadPercent } from '/@/renderer/features/artists/store/download.store';
+import { fetchExternalAlbumSongs } from '/@/renderer/features/artists/utils/external-songs';
 import { useIsPlayerFetching, usePlayer } from '/@/renderer/features/player/context/player-context';
 import {
     ListConfigMenu,
@@ -82,8 +83,10 @@ import {
 import {
     hideExternalAlbum,
     isExternalAlbum,
+    useExpandAlbumFromState,
     useExternalAlbumFilter,
 } from '/@/renderer/utils/external-album';
+import { logger } from '/@/renderer/utils/logger';
 import { sanitize } from '/@/renderer/utils/sanitize';
 import { sortAlbumList, sortSongList } from '/@/shared/api/utils';
 import { ActionIcon, ActionIconGroup } from '/@/shared/components/action-icon/action-icon';
@@ -1369,6 +1372,17 @@ export const AlbumGridItem = memo(function AlbumGridItem({
     );
 
     const setGlobalExpanded = useSetGlobalExpanded();
+    const player = usePlayer();
+
+    // The album's tracks play from the preview cache, like a library album.
+    const handlePlayExternal = async () => {
+        try {
+            const songs = await fetchExternalAlbumSongs(album);
+            if (songs.length) player.addToQueueByData(songs, Play.NOW);
+        } catch (error) {
+            logger.error('Failed to load external album tracks', { albumId: album.id, error });
+        }
+    };
 
     // Listens on the whole item: the hover download overlay covers the picture, so a click
     // there never reaches the card itself.
@@ -1441,14 +1455,24 @@ export const AlbumGridItem = memo(function AlbumGridItem({
                             )}
                         </div>
                     ) : (
-                        <ActionIcon
-                            className={styles.externalAlbumDownloadButton}
-                            icon="download"
-                            iconProps={{ size: 'xl' }}
-                            onClick={() => handleDownload()}
-                            tooltip={{ label: t('download.action') }}
-                            variant="filled"
-                        />
+                        <>
+                            <ActionIcon
+                                className={styles.externalAlbumDownloadButton}
+                                icon="mediaPlay"
+                                iconProps={{ size: 'xl' }}
+                                onClick={handlePlayExternal}
+                                tooltip={{ label: t('player.play') }}
+                                variant="filled"
+                            />
+                            <ActionIcon
+                                className={styles.externalAlbumDownloadButton}
+                                icon="download"
+                                iconProps={{ size: 'xl' }}
+                                onClick={() => handleDownload()}
+                                tooltip={{ label: t('download.action') }}
+                                variant="filled"
+                            />
+                        </>
                     )}
                 </div>
             ) : null}
@@ -1686,6 +1710,9 @@ const ArtistAlbums = ({ albumsQuery, artistName, order }: ArtistAlbumsProps) => 
         sortBy,
         sortOrder,
     ]);
+
+    // An album only on YouTube Music, linked from the player, opens here.
+    useExpandAlbumFromState(externalAlbums);
 
     const controls = useDefaultItemListControls();
 

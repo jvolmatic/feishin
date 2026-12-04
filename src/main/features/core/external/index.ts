@@ -13,6 +13,7 @@ import {
     getArtistDetail as getYouTubeMusicArtistDetail,
     getArtistTopSongs as getYouTubeMusicArtistTopSongs,
     searchArtists as searchYouTubeMusicArtists,
+    searchSongs as searchYouTubeMusicSongs,
 } from './providers/youtube-music';
 
 import log from '/@/main/logger';
@@ -23,11 +24,13 @@ import {
     ExternalArtistAlbumResult,
     ExternalArtistDetail,
     ExternalArtistSearchResult,
+    ExternalSongSearchResult,
     ExternalTopSong,
     LibraryItem,
     ServerType,
 } from '/@/shared/types/domain-types';
 import { normalizeAlbumTitle } from '/@/shared/utils/album-title';
+import { normalizeTrackKey } from '/@/shared/utils/track-title';
 
 export interface ExternalArtistAlbumsQuery {
     artistId: string;
@@ -152,6 +155,18 @@ ipcMain.handle(
             return await searchYouTubeMusicArtists(query);
         } catch (error) {
             log.warn('Failed to search external artists', error);
+            return [];
+        }
+    },
+);
+
+ipcMain.handle(
+    'external-search-songs',
+    async (_event, query: string): Promise<ExternalSongSearchResult[]> => {
+        try {
+            return await searchYouTubeMusicSongs(query);
+        } catch (error) {
+            log.warn('Failed to search external songs', error);
             return [];
         }
     },
@@ -294,9 +309,23 @@ ipcMain.handle(
     'external-album-tracks',
     async (_event, query: ExternalAlbumTracksQuery): Promise<ExternalAlbumTrack[]> => {
         try {
-            return query.albumId.startsWith(ITUNES_ID_PREFIX)
-                ? await getITunesAlbumTracks(query.albumId.slice(ITUNES_ID_PREFIX.length))
-                : await getYouTubeMusicAlbumTracks(query.artistName, query.albumName);
+            if (!query.albumId.startsWith(ITUNES_ID_PREFIX)) {
+                return await getYouTubeMusicAlbumTracks(query.artistName, query.albumName);
+            }
+            // iTunes has the canonical track list; YouTube Music provides the playable videos.
+            const [tracks, youtubeTracks] = await Promise.all([
+                getITunesAlbumTracks(query.albumId.slice(ITUNES_ID_PREFIX.length)),
+                getYouTubeMusicAlbumTracks(query.artistName, query.albumName).catch(
+                    (): ExternalAlbumTrack[] => [],
+                ),
+            ]);
+            const videoIds = new Map(
+                youtubeTracks.map((track) => [normalizeTrackKey(track.title), track.videoId]),
+            );
+            return tracks.map((track) => ({
+                ...track,
+                videoId: videoIds.get(normalizeTrackKey(track.title)),
+            }));
         } catch (error) {
             log.warn('Failed to fetch external album tracks', error);
             return [];

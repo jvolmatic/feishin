@@ -6,12 +6,15 @@ import { queryKeys } from '/@/renderer/api/query-keys';
 import { MutationOptions } from '/@/renderer/lib/react-query';
 import { incrementQueuePlayCount } from '/@/renderer/store/player.store';
 import { ScrobbleArgs, ScrobbleResponse } from '/@/shared/types/domain-types';
+import { isExternalSongId } from '/@/shared/utils/external-song';
 
 export const useSendScrobble = (options?: MutationOptions) => {
     const queryClient = useQueryClient();
 
     return useMutation<ScrobbleResponse, AxiosError, ScrobbleArgs, null>({
-        mutationFn: (args) => {
+        mutationFn: async (args) => {
+            // A song played from the preview cache is not on the server: nothing to report.
+            if (isExternalSongId(args.query.id)) return null;
             return api.controller.scrobble({
                 ...args,
                 apiClientProps: { serverId: args.apiClientProps.serverId },
@@ -19,7 +22,7 @@ export const useSendScrobble = (options?: MutationOptions) => {
         },
         onSuccess: (_data, variables) => {
             // Manually increment the play count for the song in the queue if scrobble was submitted
-            if (variables.query.submission) {
+            if (variables.query.submission && !isExternalSongId(variables.query.id)) {
                 const serverId = variables.apiClientProps.serverId;
                 incrementQueuePlayCount([variables.query.id]);
 

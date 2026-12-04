@@ -7,6 +7,7 @@ import path from 'path';
 import { Client, SFTPWrapper } from 'ssh2';
 import YTMusic from 'ytmusic-api';
 
+import { resolvePreview } from '../preview';
 import { store } from '../settings';
 import { editGenres } from '../tag-editor/taglib-service';
 
@@ -23,6 +24,8 @@ interface DownloadConfig {
     ffmpegPath: string;
     localPath: string;
     mode: 'local' | 'remote';
+    /** Size cap of the preview cache (songs played before being downloaded). */
+    previewCacheMaxMb: number;
     ssh: {
         authType: 'key' | 'password';
         host: string;
@@ -42,6 +45,7 @@ const DEFAULT_CONFIG: DownloadConfig = {
     ffmpegPath: '',
     localPath: '',
     mode: 'local',
+    previewCacheMaxMb: 2048,
     ssh: {
         authType: 'key',
         host: '',
@@ -58,6 +62,34 @@ export const getConfig = (): DownloadConfig => {
     const saved = (store.get('download') ?? {}) as Partial<DownloadConfig>;
     return { ...DEFAULT_CONFIG, ...saved, ssh: { ...DEFAULT_CONFIG.ssh, ...saved.ssh } };
 };
+
+/** yt-dlp args every YouTube request needs: cookies and a JS runtime. */
+export const ytdlpBaseArgs = (config: DownloadConfig) => [
+    ...(config.cookiesFile
+        ? ['--cookies', config.cookiesFile]
+        : config.cookiesBrowser
+          ? ['--cookies-from-browser', config.cookiesBrowser]
+          : []),
+    // Needed to solve YouTube's "n" challenge; the first runtime found is used.
+    '--js-runtimes',
+    'deno',
+    '--js-runtimes',
+    'node',
+];
+
+/** yt-dlp args shared by album downloads and preview caching: tagged m4a audio. */
+export const ytdlpAudioArgs = (config: DownloadConfig) => [
+    '-x',
+    '-f',
+    'ba[ext=m4a]/ba/b',
+    '--audio-format',
+    'm4a',
+    ...ytdlpBaseArgs(config),
+    '--embed-metadata',
+    '--embed-thumbnail',
+    '--parse-metadata',
+    '%(artist,uploader,channel|)s:%(artist)s',
+];
 
 const send = (progress: DownloadProgress) => {
     getMainWindow()?.webContents.send('download-progress', progress);
@@ -81,7 +113,7 @@ interface RunResult {
     stdout: string;
 }
 
-const run = (
+export const run = (
     cmd: string,
     args: string[],
     onLine?: (line: string) => void,
@@ -251,6 +283,8 @@ const writeArtistTags = async (
     file: string,
     dir: string,
     albumArtist: string,
+    /** Extra tags, e.g. album/track/date for songs taken from the preview cache. */
+    extra: Record<string, string> = {},
 ) => {
     try {
         const current = await ffprobeTag(ffprobe, file, 'artist');
@@ -285,6 +319,7 @@ const writeArtistTags = async (
             `album_artist=${albumArtist}`,
             '-metadata',
             `artist=${artist}`,
+            ...Object.entries(extra).flatMap(([key, value]) => ['-metadata', `${key}=${value}`]),
             out,
         ]);
         await fs.rename(out, file);
@@ -347,7 +382,7 @@ const resolveAlbumUrl = async (artist: string, album: string): Promise<null | st
         .replace(/\s+-\s+[^-]*(edition|version|deluxe|remaster(ed)?)[^-]*$/i, '')
         .trim();
     let match: Awaited<ReturnType<typeof client.searchAlbums>>[number] | undefined;
-    for (const query of new Set([baseAlbum || album, album])) {
+    for (const query of new Set([album, baseAlbum || album])) {
         const results = await client.searchAlbums(`${artist} ${query}`);
         const same = (name: string) =>
             isSameAlbum(name, album) || isSameAlbum(name, baseAlbum || album);
@@ -465,77 +500,94 @@ const downloadAlbum = async (request: DownloadAlbumRequest) => {
             ? path.join(path.dirname(config.ffmpegPath), 'ffprobe')
             : 'ffprobe';
 
+        const skipTitles = new Set((request.skipTitles ?? []).map(normalizeTrackKey));
+        const onlyTitles = request.onlyTitles?.length
+            ? new Set(request.onlyTitles.map(normalizeTrackKey))
+            : null;
+        const isWanted = (title: string) => {
+            const normalized = normalizeTrackKey(title);
+            return (
+                !isUnwantedTrackTitle(title) &&
+                !skipTitles.has(normalized) &&
+                (!onlyTitles || onlyTitles.has(normalized))
+            );
+        };
+
         send({ id, stage: 'resolving' });
-        const url = request.videoId
-            ? `https://music.youtube.com/watch?v=${encodeURIComponent(request.videoId)}`
-            : await resolveAlbumUrl(request.artist, request.album);
-        if (!url) throw new Error('Album not found on YouTube Music.');
+        // Known videos go through the preview cache: the song downloaded is the one listened to,
+        // and one already played is copied instead of fetched again.
+        const tracks = request.tracks ?? (request.videoId ? [{ videoId: request.videoId }] : null);
+        const url = tracks ? null : await resolveAlbumUrl(request.artist, request.album);
+        if (!tracks && !url) throw new Error('Album not found on YouTube Music.');
 
         tmp = await fs.mkdtemp(path.join(tmpdir(), 'feishin_dl_'));
 
-        const cookieArgs = config.cookiesFile
-            ? ['--cookies', config.cookiesFile]
-            : config.cookiesBrowser
-              ? ['--cookies-from-browser', config.cookiesBrowser]
-              : [];
         const parse = (value: string, field: string) => [
             '--parse-metadata',
             `${literal(value)}%(autowrap_bypass|)s:%(${field})s`,
         ];
 
+        // File name -> album track number, for songs copied from the preview cache.
+        const cachedTracks = new Map<string, number | undefined>();
+
         send({ id, stage: 'downloading' });
-        try {
-            await run(
-                ytdlp,
-                [
-                    '-x',
-                    '-f',
-                    'ba[ext=m4a]/ba/b',
-                    '--audio-format',
-                    'm4a',
-                    ...cookieArgs,
-                    // Needed to solve YouTube's "n" challenge; the first runtime found is used.
-                    '--js-runtimes',
-                    'deno',
-                    '--js-runtimes',
-                    'node',
-                    '--embed-metadata',
-                    '--embed-thumbnail',
-                    '--parse-metadata',
-                    '%(artist,uploader,channel|)s:%(artist)s',
-                    ...parse(request.artist, 'album_artist'),
-                    ...parse(request.album, 'album'),
-                    '--parse-metadata',
-                    '%(track_number,playlist_index|)s:%(track_number)s',
-                    ...(request.year ? parse(String(request.year), 'meta_date') : []),
-                    ...(request.items?.length ? ['--playlist-items', request.items.join(',')] : []),
-                    '-o',
-                    path.join(tmp, '%(playlist_index)03d-%(id)s.%(ext)s'),
-                    url,
-                ],
-                (line) => {
-                    const match = line.match(/Downloading item (\d+) of (\d+)/);
-                    if (match) {
-                        send({
-                            done: Number(match[1]) - 1,
-                            id,
-                            stage: 'downloading',
-                            total: Number(match[2]),
-                        });
-                    }
-                },
-                controller.signal,
-            );
-        } catch (error) {
-            // Unavailable videos are skipped; any other yt-dlp error still fails the album.
-            const errors = String((error as { stderr?: string }).stderr ?? '')
-                .split('\n')
-                .filter((line) => line.startsWith('ERROR:'));
-            if (!errors.length || !errors.every((line) => line.includes('Video unavailable'))) {
-                throw error;
+        if (tracks) {
+            const wanted = tracks.filter((track) => !track.title || isWanted(track.title));
+            for (const [index, track] of wanted.entries()) {
+                if (controller.signal.aborted) throw new Error('Download cancelled.');
+                send({ done: index, id, stage: 'downloading', total: wanted.length });
+                const name = `${String(track.number ?? index + 1).padStart(3, '0')}-${track.videoId}.m4a`;
+                try {
+                    await fs.copyFile(await resolvePreview(track.videoId), path.join(tmp, name));
+                    cachedTracks.set(name, track.number);
+                } catch (error) {
+                    if (!String(error).includes('Video unavailable')) throw error;
+                    skipped += 1;
+                    log.warn('Skipped unavailable video', { videoId: track.videoId });
+                }
             }
-            skipped = errors.length;
-            log.warn('Skipped unavailable videos', errors);
+        } else if (url) {
+            try {
+                await run(
+                    ytdlp,
+                    [
+                        ...ytdlpAudioArgs(config),
+                        ...parse(request.artist, 'album_artist'),
+                        ...parse(request.album, 'album'),
+                        '--parse-metadata',
+                        '%(track_number,playlist_index|)s:%(track_number)s',
+                        ...(request.year ? parse(String(request.year), 'meta_date') : []),
+                        ...(request.items?.length
+                            ? ['--playlist-items', request.items.join(',')]
+                            : []),
+                        '-o',
+                        path.join(tmp, '%(playlist_index)03d-%(id)s.%(ext)s'),
+                        url,
+                    ],
+                    (line) => {
+                        const match = line.match(/Downloading item (\d+) of (\d+)/);
+                        if (match) {
+                            send({
+                                done: Number(match[1]) - 1,
+                                id,
+                                stage: 'downloading',
+                                total: Number(match[2]),
+                            });
+                        }
+                    },
+                    controller.signal,
+                );
+            } catch (error) {
+                // Unavailable videos are skipped; any other yt-dlp error still fails the album.
+                const errors = String((error as { stderr?: string }).stderr ?? '')
+                    .split('\n')
+                    .filter((line) => line.startsWith('ERROR:'));
+                if (!errors.length || !errors.every((line) => line.includes('Video unavailable'))) {
+                    throw error;
+                }
+                skipped = errors.length;
+                log.warn('Skipped unavailable videos', errors);
+            }
         }
 
         send({ id, stage: 'processing' });
@@ -544,27 +596,28 @@ const downloadAlbum = async (request: DownloadAlbumRequest) => {
         const names = (await fs.readdir(tmp)).filter((f) => f.endsWith('.m4a')).sort();
         const outputs: string[] = [];
         const usedNames = new Set<string>();
-        const skipTitles = new Set((request.skipTitles ?? []).map(normalizeTrackKey));
-        const onlyTitles = request.onlyTitles?.length
-            ? new Set(request.onlyTitles.map(normalizeTrackKey))
-            : null;
 
         for (const name of names) {
             const file = path.join(tmp, name);
             const title = await ffprobeTag(ffprobe, file, 'title');
 
-            const normalized = normalizeTrackKey(title);
-            if (
-                isUnwantedTrackTitle(title) ||
-                skipTitles.has(normalized) ||
-                (onlyTitles && !onlyTitles.has(normalized))
-            ) {
+            if (!isWanted(title)) {
                 await fs.rm(file);
                 continue;
             }
 
+            // Cached songs were fetched without album info; yt-dlp writes it for the others.
+            const number = cachedTracks.get(name);
+            const albumTags = cachedTracks.has(name)
+                ? {
+                      album: request.album,
+                      ...(number ? { track: String(number) } : {}),
+                      ...(request.year ? { date: String(request.year) } : {}),
+                  }
+                : {};
+
             await squareCover(ffmpeg, ffprobe, file, tmp);
-            await writeArtistTags(ffmpeg, ffprobe, file, tmp, request.artist);
+            await writeArtistTags(ffmpeg, ffprobe, file, tmp, request.artist, albumTags);
             // Replace whatever genre the source carried (e.g. "Music") with only the user's tags.
             try {
                 await editGenres(file, request.genres ?? [], [], true);

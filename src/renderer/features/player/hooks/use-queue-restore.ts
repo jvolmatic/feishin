@@ -18,6 +18,7 @@ import {
 } from '/@/renderer/store';
 import { toast } from '/@/shared/components/toast/toast';
 import { PlayerStatus } from '/@/shared/types/types';
+import { isExternalSongId } from '/@/shared/utils/external-song';
 
 let startupRestoreSessionHandled = false;
 
@@ -168,12 +169,17 @@ export const useSaveQueue = () => {
                 throw new Error(`${t('error.multipleServerSaveQueueError')}`);
             }
 
+            // Songs played from the preview cache are not on the server, so they are left out.
+            const items = queue.items.filter((item) => !isExternalSongId(item.id));
+            const currentIndex = items.indexOf(queue.items[state.player.index]);
+
             return api.controller.savePlayQueue({
                 apiClientProps: { serverId },
                 query: {
-                    currentIndex: queue.items.length > 0 ? state.player.index : undefined,
-                    positionMs: useTimestampStoreBase.getState().timestamp * 1000,
-                    songs: queue.items.map((item) => item.id),
+                    currentIndex: items.length > 0 ? Math.max(0, currentIndex) : undefined,
+                    positionMs:
+                        currentIndex >= 0 ? useTimestampStoreBase.getState().timestamp * 1000 : 0,
+                    songs: items.map((item) => item.id),
                 },
             });
         },

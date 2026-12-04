@@ -2,7 +2,12 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { generatePath, useNavigate } from 'react-router';
 
+import {
+    getSongAlbumLink,
+    isExternalSong,
+} from '/@/renderer/features/artists/utils/external-songs';
 import { AppRoute } from '/@/renderer/router/routes';
+import { getAlbumArtistPath } from '/@/renderer/utils/external-album';
 import { ContextMenu } from '/@/shared/components/context-menu/context-menu';
 import { Album, LibraryItem, QueueSong, Song } from '/@/shared/types/domain-types';
 
@@ -38,19 +43,24 @@ export const GoToAction = ({ items }: GoToActionProps) => {
         }
     }, [items]);
 
+    // A song only on YouTube Music links its album through its artist's page.
+    const externalAlbumLink = isExternalSong(items[0]) ? getSongAlbumLink(items[0]) : undefined;
+
     const handleGoToAlbum = useCallback(() => {
+        if (externalAlbumLink) {
+            navigate(externalAlbumLink.to, { state: externalAlbumLink.state });
+            return;
+        }
         if (!albumId) return;
         navigate(generatePath(AppRoute.LIBRARY_ALBUMS_DETAIL, { albumId }));
-    }, [albumId, navigate]);
+    }, [albumId, externalAlbumLink, navigate]);
 
     const handleGoToArtist = useCallback(
-        (albumArtistId: string) => {
-            navigate(generatePath(AppRoute.LIBRARY_ALBUM_ARTISTS_DETAIL, { albumArtistId }));
-        },
+        (albumArtistId: string) => navigate(getAlbumArtistPath(albumArtistId)),
         [navigate],
     );
 
-    const hasAlbum = !!albumId;
+    const hasAlbum = Boolean(albumId || externalAlbumLink);
 
     return (
         <ContextMenu.Submenu disabled={items.length !== 1}>

@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 
 import styles from './album-artist-detail-content.module.css';
 
-import { useDefaultItemListControls } from '/@/renderer/components/item-list/helpers/item-list-controls';
 import { useItemListColumnReorder } from '/@/renderer/components/item-list/helpers/use-item-list-column-reorder';
 import { useItemListColumnResize } from '/@/renderer/components/item-list/helpers/use-item-list-column-resize';
 import { SONG_TABLE_COLUMNS } from '/@/renderer/components/item-list/item-table-list/default-columns';
@@ -16,14 +15,18 @@ import {
 } from '/@/renderer/components/item-list/item-table-list/item-table-list-column';
 import { ItemControls, ItemTableListColumnConfig } from '/@/renderer/components/item-list/types';
 import { SongWithExternalPlays } from '/@/renderer/features/albums/hooks/use-album-track-plays';
-import {
-    isDownloadActive,
-    openDownloadModal,
-} from '/@/renderer/features/artists/hooks/use-external-album-download';
+import { isDownloadActive } from '/@/renderer/features/artists/hooks/use-external-album-download';
 import {
     getDownloadPercent,
     useDownloadStore,
 } from '/@/renderer/features/artists/store/download.store';
+import {
+    buildExternalSong,
+    downloadExternalSong,
+    ExternalSong,
+    externalSongDownloadId,
+    isExternalSong,
+} from '/@/renderer/features/artists/utils/external-songs';
 import { usePlayer } from '/@/renderer/features/player/context/player-context';
 import { searchQueries } from '/@/renderer/features/search/api/search-api';
 import {
@@ -80,26 +83,6 @@ export const SongTableListContainer = ({
     return <div style={{ height }}>{children}</div>;
 };
 
-/** A YouTube Music top song that is not in the library, shaped as a song row. */
-export type ExternalSong = SongWithExternalPlays & {
-    _download: { album: string; artistId: string; artistName: string; videoId: string };
-};
-
-export const isExternalSong = (item: unknown): item is ExternalSong =>
-    Boolean((item as ExternalSong | undefined)?._download);
-
-const downloadExternalSong = (song: ExternalSong, title: string) =>
-    openDownloadModal(
-        {
-            album: song._download.album,
-            artist: song._download.artistName,
-            artistId: song._download.artistId,
-            id: song.id,
-        },
-        title,
-        { videoId: song._download.videoId },
-    );
-
 /**
  * The artist's popular songs on YouTube Music that are not in the library yet, most played first.
  * `artistId` is the library artist id, or `external:<name>` for an artist not in the library.
@@ -130,58 +113,23 @@ export const useMissingTopSongs = (artistId: string, artistName: string) => {
         const known = new Set(
             (librarySongsQuery.data?.items || []).map((song) => normalizeTitle(song.name)),
         );
-        // Links to a stub artist would lead nowhere, so those rows get no artist.
-        const artists = isLibraryArtist
-            ? [
-                  {
-                      id: artistId,
-                      imageId: null,
-                      imageUrl: null,
-                      name: artistName,
-                      userFavorite: false,
-                      userRating: null,
-                  },
-              ]
-            : [];
 
         return topSongsQuery.data
             .filter((song) => !known.has(normalizeTitle(song.title)))
             .sort((a, b) => (b.plays ?? -1) - (a.plays ?? -1))
-            .map(
-                (song) =>
-                    ({
-                        _download: {
-                            // A single has no album: it is filed as its own one-song album.
-                            album: song.album || song.title,
-                            artistId,
-                            artistName,
-                            videoId: song.videoId,
-                        },
-                        _itemType: LibraryItem.SONG,
-                        _serverId: server?.id ?? '',
-                        _serverType: server?.type,
-                        album: song.album,
-                        albumArtistName: artistName,
-                        albumArtists: artists,
-                        albumId: '',
-                        artistName,
-                        artists,
-                        duration: song.duration ? song.duration * 1000 : null,
-                        externalPlays: showPlays ? song.plays : undefined,
-                        genres: [],
-                        id: `external:youtube-music:song:${song.videoId}`,
-                        imageId: null,
-                        imageUrl: song.imageUrl,
-                        name: song.title,
-                    }) as unknown as ExternalSong,
+            .map((song) =>
+                buildExternalSong({
+                    ...song,
+                    artistId,
+                    artistName,
+                    plays: showPlays ? song.plays : undefined,
+                }),
             );
     }, [
         artistId,
         artistName,
         isLibraryArtist,
         librarySongsQuery.data,
-        server?.id,
-        server?.type,
         showPlays,
         topSongsQuery.data,
     ]);
@@ -210,7 +158,9 @@ const EXTERNAL_SONG_COLUMNS = new Set<TableColumn>([
 
 const DownloadCell = ({ song, ...props }: CellProps & { song: ExternalSong }) => {
     const { t } = useTranslation();
-    const progress = useDownloadStore((state) => state.downloads[song.id]?.progress);
+    const progress = useDownloadStore(
+        (state) => state.downloads[externalSongDownloadId(song)]?.progress,
+    );
 
     return (
         <TableColumnContainer {...props} type={TableColumn.ACTIONS}>
@@ -258,6 +208,11 @@ const TopSongsCell = (props: CellProps) => {
 };
 
 interface ArtistTopSongsTableProps {
+    /**
+     * Fills its container with every row and no filter bar of its own, for a page that is the
+     * list itself (search results). Otherwise it shows at most 5 rows under a filter bar.
+     */
+    fill?: boolean;
     /** Library songs and songs not in the library yet, in display order. */
     songs: SongWithExternalPlays[];
     /** Extra controls shown next to the search input. */
@@ -265,17 +220,17 @@ interface ArtistTopSongsTableProps {
 }
 
 /**
- * The top songs table of an artist page. Rows not in the library cannot be played or selected:
- * double-click or their download button downloads them instead.
+ * A table of library songs mixed with songs not in the library yet (artist top songs, search
+ * results). Rows not in the library play like the others (from the local preview cache) and get
+ * a download button.
  */
-export const ArtistTopSongsTable = ({ songs, toolbar }: ArtistTopSongsTableProps) => {
+export const ArtistTopSongsTable = ({ fill, songs, toolbar }: ArtistTopSongsTableProps) => {
     const { t } = useTranslation();
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearchTerm] = useDebouncedValue(searchTerm, 300);
     const tableConfig = useSettingsStore((state) => state.lists[ItemListKey.SONG]?.table);
     const currentSong = usePlayerSong();
     const player = usePlayer();
-    const defaultControls = useDefaultItemListControls();
 
     const filteredSongs = useMemo(
         () => searchLibraryItems(songs, debouncedSearchTerm, LibraryItem.SONG),
@@ -301,29 +256,51 @@ export const ArtistTopSongsTable = ({ songs, toolbar }: ArtistTopSongsTableProps
 
     const overrideControls: Partial<ItemControls> = useMemo(
         () => ({
-            onClick: (args) => {
-                if (!isExternalSong(args.item)) defaultControls.onClick?.(args);
-            },
             onDoubleClick: ({ item, meta }) => {
                 if (!item) return;
-                if (isExternalSong(item)) {
-                    downloadExternalSong(item, t('download.trackAction'));
-                    return;
-                }
                 const playType = (meta?.playType as Play) || Play.NOW;
-                const queue = meta?.singleSongOnly
-                    ? [item as Song]
-                    : filteredSongs.filter((song) => !isExternalSong(song));
+                const queue = meta?.singleSongOnly ? [item as Song] : filteredSongs;
                 player.addToQueueByData(queue, playType, item.id);
             },
-            onMore: (args) => {
-                if (!isExternalSong(args.item)) defaultControls.onMore?.(args);
-            },
         }),
-        [defaultControls, filteredSongs, player, t],
+        [filteredSongs, player],
     );
 
     if (!tableConfig) return null;
+
+    const table = (
+        <ItemTableList
+            activeRowId={currentSong?.id}
+            autoFitColumns={tableConfig.autoFitColumns}
+            CellComponent={TopSongsCell}
+            columns={columns}
+            data={filteredSongs}
+            enableAlternateRowColors={tableConfig.enableAlternateRowColors}
+            enableDrag
+            enableDragScroll={false}
+            enableExpansion={false}
+            enableHeader={tableConfig.enableHeader}
+            enableHorizontalBorders={tableConfig.enableHorizontalBorders}
+            enableRowHoverHighlight={tableConfig.enableRowHoverHighlight}
+            enableSelection
+            enableSelectionDialog={false}
+            enableVerticalBorders={tableConfig.enableVerticalBorders}
+            itemType={LibraryItem.SONG}
+            onColumnReordered={handleColumnReordered}
+            onColumnResized={handleColumnResized}
+            overrideControls={overrideControls}
+            size={tableConfig.size}
+        />
+    );
+    const noResults = (
+        <Center py="xl" w="100%">
+            <Text fw={500} isMuted isNoSelect size="sm">
+                {t('common.noResultsFromQuery')}
+            </Text>
+        </Center>
+    );
+
+    if (fill) return filteredSongs.length > 0 ? table : noResults;
 
     return (
         <>
@@ -375,35 +352,10 @@ export const ArtistTopSongsTable = ({ songs, toolbar }: ArtistTopSongsTableProps
                     maxRows={5}
                     tableSize={tableConfig.size}
                 >
-                    <ItemTableList
-                        activeRowId={currentSong?.id}
-                        autoFitColumns={tableConfig.autoFitColumns}
-                        CellComponent={TopSongsCell}
-                        columns={columns}
-                        data={filteredSongs}
-                        enableAlternateRowColors={tableConfig.enableAlternateRowColors}
-                        enableDrag
-                        enableDragScroll={false}
-                        enableExpansion={false}
-                        enableHeader={tableConfig.enableHeader}
-                        enableHorizontalBorders={tableConfig.enableHorizontalBorders}
-                        enableRowHoverHighlight={tableConfig.enableRowHoverHighlight}
-                        enableSelection
-                        enableSelectionDialog={false}
-                        enableVerticalBorders={tableConfig.enableVerticalBorders}
-                        itemType={LibraryItem.SONG}
-                        onColumnReordered={handleColumnReordered}
-                        onColumnResized={handleColumnResized}
-                        overrideControls={overrideControls}
-                        size={tableConfig.size}
-                    />
+                    {table}
                 </SongTableListContainer>
             ) : (
-                <Center py="xl" w="100%">
-                    <Text fw={500} isMuted isNoSelect size="sm">
-                        {t('common.noResultsFromQuery')}
-                    </Text>
-                </Center>
+                noResults
             )}
         </>
     );

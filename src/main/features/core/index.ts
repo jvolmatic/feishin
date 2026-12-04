@@ -5,6 +5,7 @@ import './custom-themes';
 import './external';
 import './lyrics';
 import './player';
+import './preview';
 import './remote';
 import './settings';
 import './discord-rpc';

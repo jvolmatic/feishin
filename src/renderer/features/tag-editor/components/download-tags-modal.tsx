@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { genresQueries } from '/@/renderer/features/genres/api/genres-api';
 import { useCurrentServerId } from '/@/renderer/store';
 import { useLastfmApiKey } from '/@/renderer/store/settings.store';
+import { logger } from '/@/renderer/utils/logger';
 import { Button } from '/@/shared/components/button/button';
 import { Group } from '/@/shared/components/group/group';
 import { closeAllModals } from '/@/shared/components/modal/modal';
@@ -102,13 +103,28 @@ export const DownloadTagsModal = ({
     const { data: suggestedTags } = useQuery({
         enabled: Boolean(artist && album),
         queryFn: async () => {
-            const tags = await fetchMusicBrainzTags(artist!, album!).catch(() => []);
-            if (tags.length > 1 || !lastfmApiKey) return tags;
-            const lastfmTags = await fetchLastfmTags(lastfmApiKey, artist!, album!).catch(() => []);
-            return [...tags, ...lastfmTags.filter((tag) => !NON_GENRE_TAG.test(tag))];
+            // A failed source is null, not "no tags": MusicBrainz often answers 503 when busy.
+            const tags = await fetchMusicBrainzTags(artist!, album!).catch((error) => {
+                logger.warn('MusicBrainz tag lookup failed', { album, artist, error });
+                return null;
+            });
+            if (tags && (tags.length > 1 || !lastfmApiKey)) return tags;
+            const lastfmTags = lastfmApiKey
+                ? await fetchLastfmTags(lastfmApiKey, artist!, album!).catch((error) => {
+                      logger.warn('Last.fm tag lookup failed', { album, artist, error });
+                      return null;
+                  })
+                : null;
+            // Throw so the failure is retried instead of cached as an empty result.
+            if (!tags && !lastfmTags) throw new Error('No tag source answered');
+            return [
+                ...(tags ?? []),
+                ...(lastfmTags ?? []).filter((tag) => !NON_GENRE_TAG.test(tag)),
+            ];
         },
         queryKey: ['tags', artist, album, Boolean(lastfmApiKey)],
-        retry: false,
+        retry: 2,
+        retryDelay: 2000,
         staleTime: Infinity,
     });
 

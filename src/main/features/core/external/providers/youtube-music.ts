@@ -1,5 +1,6 @@
 import YTMusic from 'ytmusic-api';
 
+import { getConfig, run } from '../../download';
 import { getArtistImage as getDeezerArtistImage } from './deezer';
 
 import log from '/@/main/logger';
@@ -10,6 +11,7 @@ import {
     ExternalArtistAlbumResult,
     ExternalArtistDetail,
     ExternalArtistSearchResult,
+    ExternalSongSearchResult,
     ExternalTopSong,
     LibraryItem,
     ServerType,
@@ -75,6 +77,22 @@ export const searchArtists = async (query: string): Promise<ExternalArtistSearch
     );
 };
 
+/** Songs on YouTube Music matching a search, most relevant first. */
+export const searchSongs = async (query: string): Promise<ExternalSongSearchResult[]> => {
+    const client = new YTMusic();
+    await client.initialize();
+
+    return (await client.searchSongs(query)).map((song) => ({
+        album: song.album?.name ?? null,
+        artistName: song.artist.name,
+        duration: song.duration ?? null,
+        imageUrl: upscaleImage(song.thumbnails.at(-1)?.url),
+        plays: null,
+        title: song.name,
+        videoId: song.videoId,
+    }));
+};
+
 const fetchJson = async <T>(url: string): Promise<null | T> => {
     const response = await fetch(url, { headers: { 'User-Agent': 'Feishin' } });
     return response.ok ? ((await response.json()) as T) : null;
@@ -113,8 +131,7 @@ const getSimilarArtists = async (
                 .filter((item): item is YtNode => Boolean(item));
             const artists = items.flatMap((item): Array<[string, null | string]> => {
                 const endpoint = (item.navigationEndpoint as undefined | YtNode)?.browseEndpoint as
-                    | undefined
-                    | YtNode;
+                    undefined | YtNode;
                 const title = (item.title as { runs?: Array<{ text: string }> })?.runs?.[0]?.text;
                 const thumbs = (
                     item.thumbnailRenderer as {
@@ -177,7 +194,7 @@ export const getArtistDetail = async (name: string): Promise<ExternalArtistDetai
     };
 };
 
-/** View counts per track of an album, read from each track's video details. */
+/** View counts per track of an album, the song's views plus its music video's. */
 export const getAlbumTrackPlays = async (
     artistName: string,
     albumName: string,
@@ -187,20 +204,61 @@ export const getAlbumTrackPlays = async (
     const client = new YTMusic();
     await client.initialize();
 
-    const match = (await client.searchAlbums(`${artistName} ${cleanTitle(albumName)}`)).find(
-        (result) =>
-            normalizeName(result.artist.name) === normalizeName(artistName) &&
-            isSameAlbum(result.name, albumName),
-    );
-    if (!match) return [];
-
     const results: ExternalAlbumTrackPlays[] = [];
-    await mapWithConcurrency((await client.getAlbum(match.albumId)).songs, 4, async (song) => {
-        const plays = await getVideoPlays(client, song.videoId);
-        if (plays !== null) results.push({ plays, title: song.name });
-    });
+    await mapWithConcurrency(
+        await findAlbumTracks(client, artistName, albumName),
+        4,
+        async (track) => {
+            if (!track.videoId) return;
+            const plays = await getSongPlays(client, artistName, track.title, track.videoId);
+            if (plays !== null) results.push({ plays, title: track.title });
+        },
+    );
 
     return results;
+};
+
+// "(Video)", "[Official Music Video]", ... at the end of a music video's title.
+const VIDEO_SUFFIX = /\s*[([](?:official\s+)?(?:music\s+)?video[)\]]\s*$/i;
+
+/**
+ * Views of the song's official music video. YouTube counts it apart from the song itself, and
+ * for popular songs it holds most of the plays. Only an upload by the same artist with the same
+ * title counts, so live versions, re-recordings and lyric uploads are left out.
+ */
+const getMusicVideoPlays = async (
+    client: YTMusic,
+    artistName: string,
+    title: string,
+    videoId: string,
+): Promise<number> => {
+    try {
+        const key = normalizeName(cleanTitle(title));
+        const video = (await client.searchVideos(`${artistName} ${title}`)).find(
+            (result) =>
+                result.videoId !== videoId &&
+                normalizeName(result.artist?.name ?? '') === normalizeName(artistName) &&
+                normalizeName(cleanTitle(result.name.replace(VIDEO_SUFFIX, ''))) === key,
+        );
+        return video ? ((await getVideoPlays(client, video.videoId)) ?? 0) : 0;
+    } catch (error) {
+        log.warn('Failed to fetch YouTube Music video plays', { error, title });
+        return 0;
+    }
+};
+
+/** Overall plays of a song: its own views plus its music video's. */
+const getSongPlays = async (
+    client: YTMusic,
+    artistName: string,
+    title: string,
+    videoId: string,
+): Promise<null | number> => {
+    const [plays, videoPlays] = await Promise.all([
+        getVideoPlays(client, videoId),
+        getMusicVideoPlays(client, artistName, title, videoId),
+    ]);
+    return plays === null ? null : plays + videoPlays;
 };
 
 /** View count of a video, read from its video details. */
@@ -391,7 +449,15 @@ export const getAlbumTracks = async (
 
     const client = new YTMusic();
     await client.initialize();
+    return findAlbumTracks(client, artistName, albumName);
+};
 
+/** The album's tracks on YouTube Music, each with the video of the album track itself. */
+const findAlbumTracks = async (
+    client: YTMusic,
+    artistName: string,
+    albumName: string,
+): Promise<ExternalAlbumTrack[]> => {
     const match = (await client.searchAlbums(`${artistName} ${cleanTitle(albumName)}`)).find(
         (result) =>
             normalizeName(result.artist.name) === normalizeName(artistName) &&
@@ -399,10 +465,43 @@ export const getAlbumTracks = async (
     );
     if (!match) return [];
 
-    return (await client.getAlbum(match.albumId)).songs.map((song, index) => ({
+    const album = await client.getAlbum(match.albumId);
+    try {
+        const tracks = await getAlbumPlaylistTracks(album.playlistId);
+        if (tracks.length) return tracks;
+    } catch (error) {
+        log.warn('Failed to read album playlist, using the album page tracks', { error });
+    }
+
+    // Tracks that have a music video come back as that video here, not as the album track.
+    return album.songs.map((song, index) => ({
         number: index + 1,
         title: song.name,
+        videoId: song.videoId,
     }));
+};
+
+/**
+ * The album's own track videos, in order. The album page (and its play queue) swaps in a track's
+ * music video when it has one, so a different recording with a different title would be played
+ * and downloaded; the album playlist, read through YouTube with yt-dlp, has the album tracks.
+ */
+const getAlbumPlaylistTracks = async (playlistId: string): Promise<ExternalAlbumTrack[]> => {
+    const config = getConfig();
+    const { stdout } = await run(config.ytdlpPath || 'yt-dlp', [
+        '--flat-playlist',
+        '--print',
+        '%(id)s\t%(title)s',
+        `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+    ]);
+
+    return stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line, index) => {
+            const [videoId, ...title] = line.split('\t');
+            return { number: index + 1, title: title.join('\t'), videoId };
+        });
 };
 
 const MAX_TOP_SONGS = 50;
@@ -512,7 +611,7 @@ export const getArtistTopSongs = async (artistName: string): Promise<ExternalTop
         }));
 
     await mapWithConcurrency(results, 4, async (song) => {
-        song.plays = await getVideoPlays(client, song.videoId);
+        song.plays = await getSongPlays(client, artist.name, song.title, song.videoId);
     });
 
     return results;

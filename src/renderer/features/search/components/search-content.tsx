@@ -1,3 +1,4 @@
+import isElectron from 'is-electron';
 import { Suspense } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 
@@ -10,6 +11,7 @@ import {
     OverrideAlbumArtistListQuery,
 } from '/@/renderer/features/artists/components/album-artist-list-content';
 import { ArtistSearchGrid } from '/@/renderer/features/search/components/artist-search-grid';
+import { SongSearchTable } from '/@/renderer/features/search/components/song-search-table';
 import { AnimatedPage } from '/@/renderer/features/shared/components/animated-page';
 import {
     OverrideSongListQuery,
@@ -66,12 +68,18 @@ const AlbumSearch = () => {
 const SongSearch = () => {
     const { display, grid, itemsPerPage, pagination, table } = useListSettings(ItemListKey.SONG);
     const [searchParams] = useSearchParams();
+    // The same setting shows songs that are not in the library, like it does for artists.
+    const showExternal = useShowExternalArtists();
 
     const songQuery: OverrideSongListQuery = {
         searchTerm: searchParams.get('query') || '',
         sortBy: SongListSort.NAME,
         sortOrder: SortOrder.ASC,
     };
+
+    if (showExternal && isElectron()) {
+        return <SongSearchTable searchTerm={songQuery.searchTerm || ''} />;
+    }
 
     return (
         <SongListView

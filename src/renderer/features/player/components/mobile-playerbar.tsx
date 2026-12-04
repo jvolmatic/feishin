@@ -2,11 +2,12 @@ import clsx from 'clsx';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import React, { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { generatePath, Link } from 'react-router';
+import { Link } from 'react-router';
 
 import styles from './mobile-playerbar.module.css';
 
 import { ItemImage } from '/@/renderer/components/item-image/item-image';
+import { getSongAlbumLink } from '/@/renderer/features/artists/utils/external-songs';
 import { ContextMenuController } from '/@/renderer/features/context-menu/context-menu-controller';
 import { MainPlayButton, PlayerButton } from '/@/renderer/features/player/components/player-button';
 import { RadioMetadataDisplay } from '/@/renderer/features/player/components/radio-metadata-display';
@@ -23,6 +24,7 @@ import {
     usePlayerStatus,
     useSetFullScreenPlayerStore,
 } from '/@/renderer/store';
+import { getAlbumArtistPath } from '/@/renderer/utils/external-album';
 import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 import { Group } from '/@/shared/components/group/group';
 import { Icon } from '/@/shared/components/icon/icon';
@@ -44,6 +46,7 @@ export const MobilePlayerbar = () => {
     const { mediaNext, mediaPrevious, mediaTogglePlayPause } = usePlayer();
     const title = currentSong?.name;
     const artists = currentSong?.artists;
+    const albumLink = getSongAlbumLink(currentSong);
     const isRadioActive = useIsRadioActive();
     const isSongDefined = Boolean(currentSong?.id);
     const isRadioMode = isRadioActive;
@@ -180,12 +183,7 @@ export const MobilePlayerbar = () => {
                                                 size="xs"
                                                 to={
                                                     artist.id
-                                                        ? generatePath(
-                                                              AppRoute.LIBRARY_ALBUM_ARTISTS_DETAIL,
-                                                              {
-                                                                  albumArtistId: artist.id,
-                                                              },
-                                                          )
+                                                        ? getAlbumArtistPath(artist.id)
                                                         : undefined
                                                 }
                                             >
@@ -209,13 +207,8 @@ export const MobilePlayerbar = () => {
                                         onClick={handleToggleFullScreenPlayer}
                                         overflow="hidden"
                                         size="xs"
-                                        to={
-                                            currentSong?.albumId
-                                                ? generatePath(AppRoute.LIBRARY_ALBUMS_DETAIL, {
-                                                      albumId: currentSong.albumId,
-                                                  })
-                                                : ''
-                                        }
+                                        state={albumLink?.state}
+                                        to={albumLink?.to ?? ''}
                                     >
                                         {currentSong?.album || '—'}
                                     </Text>

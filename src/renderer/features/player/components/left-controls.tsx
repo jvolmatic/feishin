@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { generatePath, Link } from 'react-router';
+import { Link } from 'react-router';
 import { shallow } from 'zustand/shallow';
 
 import styles from './left-controls.module.css';
@@ -12,6 +12,7 @@ import {
     JOINED_ARTISTS_MUTED_PROPS,
     JoinedArtists,
 } from '/@/renderer/features/albums/components/joined-artists';
+import { getSongAlbumLink } from '/@/renderer/features/artists/utils/external-songs';
 import { ContextMenuController } from '/@/renderer/features/context-menu/context-menu-controller';
 import { RadioMetadataDisplay } from '/@/renderer/features/player/components/radio-metadata-display';
 import {
@@ -67,6 +68,7 @@ export const LeftControls = () => {
     const isSongDefined = Boolean(currentSong?.id) && !isRadioMode;
     const title = currentSong?.name;
     const artists = currentSong?.artists;
+    const albumLink = getSongAlbumLink(currentSong);
 
     const handleToggleFullScreenPlayer = (e?: KeyboardEvent | MouseEvent<HTMLDivElement>) => {
         // don't toggle if right click
@@ -177,6 +179,7 @@ export const LeftControls = () => {
                                             id={currentSong?.imageId}
                                             itemType={LibraryItem.SONG}
                                             serverId={currentSong?._serverId}
+                                            src={currentSong?.imageUrl}
                                             thumbHash={currentSong?.thumbHash}
                                             type="table"
                                         />
@@ -292,13 +295,8 @@ export const LeftControls = () => {
                                     isLink
                                     overflow="hidden"
                                     size="md"
-                                    to={
-                                        currentSong?.albumId
-                                            ? generatePath(AppRoute.LIBRARY_ALBUMS_DETAIL, {
-                                                  albumId: currentSong.albumId,
-                                              })
-                                            : ''
-                                    }
+                                    state={albumLink?.state}
+                                    to={albumLink?.to ?? ''}
                                 >
                                     {currentSong?.album || '—'}
                                 </Text>

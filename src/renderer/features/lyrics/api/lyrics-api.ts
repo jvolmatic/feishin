@@ -23,6 +23,7 @@ import {
 import { LyricSource } from '/@/shared/types/domain-types';
 import { LyricsResponse } from '/@/shared/types/domain-types';
 import { ServerFeature } from '/@/shared/types/features-types';
+import { isExternalSongId } from '/@/shared/utils/external-song';
 
 const lyricsIpc = isElectron() ? window.api.lyrics : null;
 
@@ -153,6 +154,9 @@ export async function fetchLocalLyrics(params: {
     song: QueueSong;
 }): Promise<FullLyricsMetadata | null | StructuredLyric[]> {
     const { serverId, signal, song } = params;
+
+    // A song played from the preview cache is not on the server; remote lyrics still apply.
+    if (isExternalSongId(song.id)) return null;
 
     const server = getServerById(serverId);
     if (!server) throw new Error('Server not found');

@@ -28,6 +28,7 @@ import semver from 'semver';
 
 import packageJson from '../../package.json';
 import { disableMediaKeys, enableMediaKeys } from './features/core/player/media-keys';
+import { handlePreviewRequest } from './features/core/preview';
 import { shutdownServer } from './features/core/remote';
 import { store } from './features/core/settings';
 import { canHandleVisualizerDisplayMedia } from './features/core/visualizer';
@@ -343,6 +344,11 @@ function createGithubUpdaterInstance(
 
 protocol.registerSchemesAsPrivileged([
     { privileges: { bypassCSP: true, corsEnabled: true }, scheme: 'feishin' },
+    // Songs played from the preview cache; `stream` lets the audio element seek.
+    {
+        privileges: { bypassCSP: true, corsEnabled: true, stream: true, supportFetchAPI: true },
+        scheme: 'feishin-media',
+    },
 ]);
 
 process.on('uncaughtException', (error: any) => {
@@ -1182,6 +1188,8 @@ if (!singleInstance) {
                 });
             });
 
+            protocol.handle('feishin-media', handlePreviewRequest);
+
             // Google's image CDN answers 429 when a request carries both Origin and Referer from
             // the app, which breaks every external (YouTube Music) artist image.
             session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -1213,7 +1221,7 @@ if (!singleInstance) {
                     responseHeaders: {
                         ...details.responseHeaders,
                         'Content-Security-Policy': [
-                            "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://umami.jeffvli.org; style-src 'self' 'unsafe-inline'; media-src 'self' http: https: data: blob:; img-src 'self' http: https: data: blob:; connect-src 'self' http: https: ws: wss:; default-src 'self';",
+                            "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://umami.jeffvli.org; style-src 'self' 'unsafe-inline'; media-src 'self' http: https: data: blob: feishin-media:; img-src 'self' http: https: data: blob:; connect-src 'self' http: https: ws: wss:; default-src 'self';",
                         ],
                     },
                 });

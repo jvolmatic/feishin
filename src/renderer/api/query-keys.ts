@@ -356,6 +356,7 @@ export const queryKeys: Record<
         externalArtists: (searchTerm: string) => ['search', 'externalArtists', searchTerm] as const,
         externalPopularAlbums: (serverId: string) =>
             [serverId, 'search', 'externalPopularAlbums'] as const,
+        externalSongs: (searchTerm: string) => ['search', 'externalSongs', searchTerm] as const,
         infiniteList: (
             serverId: string,
             type: 'albumArtists' | 'albums' | 'songs',

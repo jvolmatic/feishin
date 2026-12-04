@@ -109,6 +109,7 @@
     position: relative;
     z-index: 10;
     display: flex;
+    gap: var(--theme-spacing-sm);
     align-items: center;
     justify-content: center;
     opacity: 0;

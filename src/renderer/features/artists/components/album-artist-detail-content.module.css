@@ -109,6 +109,7 @@
     inset: 0 0 auto;
     z-index: 3;
     display: flex;
+    gap: var(--theme-spacing-sm);
     align-items: center;
     justify-content: center;
     aspect-ratio: 1 / 1;

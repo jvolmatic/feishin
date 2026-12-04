@@ -61,6 +61,7 @@ import { useThrottledCallback } from '/@/shared/hooks/use-throttled-callback';
 import { useThrottledValue } from '/@/shared/hooks/use-throttled-value';
 import { LibraryItem, QueueSong, ServerType } from '/@/shared/types/domain-types';
 import { PlayerType } from '/@/shared/types/types';
+import { isExternalSongId } from '/@/shared/utils/external-song';
 
 const calculateVolumeUp = (volume: number, volumeWheelStep: number) => {
     let volumeToSet: number;
@@ -422,15 +423,16 @@ const FavoriteButton = () => {
     const { bindings } = useHotkeySettings();
     const addToFavoritesMutation = useCreateFavorite({});
     const removeFromFavoritesMutation = useDeleteFavorite({});
+    // A song played from the preview cache is not on the server, so it cannot be favorited.
     const handleAddToFavorites = (song: QueueSong | undefined) => {
-        if (!song?.id) return;
+        if (!song?.id || isExternalSongId(song.id)) return;
         addToFavoritesMutation.mutate({
             apiClientProps: { serverId: song._serverId || '' },
             query: { id: [song.id], type: LibraryItem.SONG },
         });
     };
     const handleRemoveFromFavorites = (song: QueueSong | undefined) => {
-        if (!song?.id) return;
+        if (!song?.id || isExternalSongId(song.id)) return;
         removeFromFavoritesMutation.mutate({
             apiClientProps: { serverId: song._serverId || '' },
             query: { id: [song.id], type: LibraryItem.SONG },
@@ -461,6 +463,7 @@ const FavoriteButton = () => {
     ]);
     return (
         <ActionIcon
+            disabled={isExternalSongId(currentSong?.id)}
             icon="favorite"
             iconProps={{ fill: currentSong?.userFavorite ? 'primary' : undefined, size: 'lg' }}
             onClick={(e) => {
@@ -510,12 +513,13 @@ const RatingButton = () => {
     const currentSong = usePlayerSong();
     const setRating = useSetRating();
     const { bindings } = useHotkeySettings();
-    const isSongDefined = Boolean(currentSong?.id);
+    // A song played from the preview cache is not on the server, so it cannot be rated.
+    const isSongDefined = Boolean(currentSong?.id) && !isExternalSongId(currentSong?.id);
     const showRating =
         isSongDefined &&
         (server?.type === ServerType.NAVIDROME || server?.type === ServerType.SUBSONIC);
     const handleUpdateRating = (rating: number) => {
-        if (!currentSong) return;
+        if (!currentSong || !isSongDefined) return;
         setRating(currentSong._serverId, [currentSong.id], LibraryItem.SONG, rating);
     };
     useHotkeys([

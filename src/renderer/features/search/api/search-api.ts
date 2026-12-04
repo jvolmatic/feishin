@@ -49,6 +49,14 @@ export const searchQueries = {
             staleTime: 1000 * 60 * 60,
         });
     },
+    externalSongs: (searchTerm: string) => {
+        return queryOptions({
+            enabled: isElectron() && searchTerm.length >= 2,
+            queryFn: () => window.api.external.searchSongs(searchTerm),
+            queryKey: queryKeys.search.externalSongs(searchTerm),
+            staleTime: 1000 * 60 * 10,
+        });
+    },
     search: (args: QueryHookArgs<SearchQuery>) => {
         return queryOptions({
             queryFn: ({ signal }) => {

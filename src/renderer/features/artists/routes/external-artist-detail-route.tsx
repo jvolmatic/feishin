@@ -15,8 +15,12 @@ import {
     getItemsPerRow,
 } from '/@/renderer/features/artists/components/album-artist-detail-content';
 import { AlbumArtistGridCarousel } from '/@/renderer/features/artists/components/album-artist-grid-carousel';
-import { ExternalArtistTopSongs } from '/@/renderer/features/artists/components/artist-top-songs-table';
+import {
+    ExternalArtistTopSongs,
+    useMissingTopSongs,
+} from '/@/renderer/features/artists/components/artist-top-songs-table';
 import { useRelatedArtists } from '/@/renderer/features/artists/hooks/use-related-artists';
+import { usePlayer } from '/@/renderer/features/player/context/player-context';
 import { searchQueries } from '/@/renderer/features/search/api/search-api';
 import { AnimatedPage } from '/@/renderer/features/shared/components/animated-page';
 import {
@@ -31,15 +35,18 @@ import { useFastAverageColor } from '/@/renderer/hooks';
 import { AppRoute } from '/@/renderer/router/routes';
 import { useArtistBackground, useCurrentServer } from '/@/renderer/store';
 import { useExternalLinks } from '/@/renderer/store/settings.store';
+import { useExpandAlbumFromState, useExternalAlbumFilter } from '/@/renderer/utils/external-album';
 import { sanitize } from '/@/renderer/utils/sanitize';
-import { useExternalAlbumFilter } from '/@/renderer/utils/external-album';
+import { Button } from '/@/shared/components/button/button';
 import { Grid } from '/@/shared/components/grid/grid';
+import { Group } from '/@/shared/components/group/group';
+import { Icon } from '/@/shared/components/icon/icon';
 import { Spoiler } from '/@/shared/components/spoiler/spoiler';
 import { Stack } from '/@/shared/components/stack/stack';
 import { TextTitle } from '/@/shared/components/text-title/text-title';
 import { Text } from '/@/shared/components/text/text';
 import { AlbumArtist, LibraryItem } from '/@/shared/types/domain-types';
-import { ItemListKey } from '/@/shared/types/types';
+import { ItemListKey, Play } from '/@/shared/types/types';
 
 const ExternalArtistDetailRoute = () => {
     const { t } = useTranslation();
@@ -70,7 +77,9 @@ const ExternalArtistDetailRoute = () => {
     const stateItem: AlbumArtist | undefined = location.state?.item;
     const hasStateImage = Boolean(stateImageUrl || stateItem?.imageId);
     const imageUrl = stateImageUrl || (stateItem?.imageId ? undefined : detail?.imageUrl);
-    const imageFallbackUrls = hasStateImage ? stateItem?.imageFallbackUrls : detail?.imageFallbackUrls;
+    const imageFallbackUrls = hasStateImage
+        ? stateItem?.imageFallbackUrls
+        : detail?.imageFallbackUrls;
     const { background } = useFastAverageColor({ id: artistName, src: imageUrl, srcLoaded: true });
 
     const { artists: similarArtists, isLoading: isRelatedLoading } = useRelatedArtists(artistName);
@@ -84,6 +93,8 @@ const ExternalArtistDetailRoute = () => {
     );
 
     const externalAlbumFilter = useExternalAlbumFilter();
+    const player = usePlayer();
+    const { songs: topSongs } = useMissingTopSongs(`external:${artistName}`, artistName);
 
     // Same ranking as the regular artist page: popularity first, then newest.
     const rankedAlbums = useMemo(
@@ -104,6 +115,7 @@ const ExternalArtistDetailRoute = () => {
                 .map(({ album }) => album),
         [albumsQuery.data, externalAlbumFilter],
     );
+    useExpandAlbumFromState(rankedAlbums);
 
     return (
         <AnimatedPage>
@@ -139,8 +151,35 @@ const ExternalArtistDetailRoute = () => {
                     </LibraryHeader>
                     <div className={styles.contentContainer}>
                         <div className={styles.detailContainer}>
-                            {/* Takes the place of the action row on the regular artist page. */}
-                            <div style={{ height: '2.5rem' }} />
+                            {/* The action row: plays the top songs from the preview cache. */}
+                            <Group gap="lg" h="2.5rem">
+                                {topSongs.length > 0 && (
+                                    <>
+                                        <Button
+                                            leftSection={<Icon icon="mediaPlay" size="lg" />}
+                                            onClick={() =>
+                                                player.addToQueueByData(topSongs, Play.NOW)
+                                            }
+                                            p={0}
+                                            size="compact-md"
+                                            variant="transparent"
+                                        >
+                                            {String(t('player.play')).toUpperCase()}
+                                        </Button>
+                                        <Button
+                                            leftSection={<Icon icon="mediaShuffle" size="lg" />}
+                                            onClick={() =>
+                                                player.addToQueueByData(topSongs, Play.SHUFFLE)
+                                            }
+                                            p={0}
+                                            size="compact-md"
+                                            variant="transparent"
+                                        >
+                                            {String(t('player.shuffle')).toUpperCase()}
+                                        </Button>
+                                    </>
+                                )}
+                            </Group>
                             <Grid gap="2xl">
                                 <AlbumArtistMetadataExternalLinks
                                     artistName={artistName}

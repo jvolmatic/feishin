@@ -23,6 +23,7 @@ interface DownloadSettingsState {
     ffmpegPath: string;
     localPath: string;
     mode: 'local' | 'remote';
+    previewCacheMaxMb: number;
     ssh: SshConfig;
     ytdlpPath: string;
 }
@@ -44,6 +45,7 @@ const DEFAULTS: DownloadSettingsState = {
     ffmpegPath: '',
     localPath: '',
     mode: 'local',
+    previewCacheMaxMb: 2048,
     ssh: {
         authType: 'key',
         host: '',
@@ -56,16 +58,20 @@ const DEFAULTS: DownloadSettingsState = {
     ytdlpPath: '',
 };
 
+const formatMb = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
+
 export const DownloadSettings = memo(() => {
     const { t } = useTranslation();
     const [state, setState] = useState<DownloadSettingsState>(DEFAULTS);
     const [loaded, setLoaded] = useState(false);
+    const [cacheSize, setCacheSize] = useState<null | number>(null);
 
     useEffect(() => {
         api?.localSettings.get('download').then((saved: null | Partial<DownloadSettingsState>) => {
             setState({ ...DEFAULTS, ...saved, ssh: { ...DEFAULTS.ssh, ...saved?.ssh } });
             setLoaded(true);
         });
+        api?.preview.getCacheSize().then(setCacheSize);
     }, []);
 
     if (!api || !loaded) return null;
@@ -93,6 +99,11 @@ export const DownloadSettings = memo(() => {
         } else {
             toast.error({ message: result.error, title: t('download.testFailed') });
         }
+    };
+
+    const clearPreviewCache = async () => {
+        await api.preview.clearCache();
+        setCacheSize(0);
     };
 
     const isRemote = state.mode === 'remote';
@@ -247,6 +258,25 @@ export const DownloadSettings = memo(() => {
             ),
             description: t('download.fetchLyrics_description'),
             title: t('download.fetchLyrics'),
+        },
+        {
+            control: (
+                <Group wrap="nowrap">
+                    {text(String(state.previewCacheMaxMb), (value) =>
+                        update({
+                            previewCacheMaxMb:
+                                Number.parseInt(value, 10) || DEFAULTS.previewCacheMaxMb,
+                        }),
+                    )}
+                    <Button onClick={clearPreviewCache} variant="default">
+                        {t('download.previewCacheClear', {
+                            size: cacheSize === null ? '...' : formatMb(cacheSize),
+                        })}
+                    </Button>
+                </Group>
+            ),
+            description: t('download.previewCacheMaxMb_description'),
+            title: t('download.previewCacheMaxMb'),
         },
     ];
 

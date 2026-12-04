@@ -15,8 +15,10 @@ import { ShareAction } from '/@/renderer/features/context-menu/actions/share-act
 import { ShowInFileExplorerAction } from '/@/renderer/features/context-menu/actions/show-in-file-explorer-action';
 import { ShuffleItemsAction } from '/@/renderer/features/context-menu/actions/shuffle-items-action';
 import { ContextMenuPreview } from '/@/renderer/features/context-menu/components/context-menu-preview';
+import { ExternalSongContextMenu } from '/@/renderer/features/context-menu/menus/external-song-context-menu';
 import { ContextMenu } from '/@/shared/components/context-menu/context-menu';
 import { LibraryItem, QueueSong } from '/@/shared/types/domain-types';
+import { isExternalSongId } from '/@/shared/utils/external-song';
 
 interface QueueContextMenuProps {
     items: QueueSong[];
@@ -27,6 +29,10 @@ export const QueueContextMenu = ({ items }: QueueContextMenuProps) => {
         const ids = items.map((item) => item.id);
         return { ids };
     }, [items]);
+
+    if (items.some((item) => isExternalSongId(item.id))) {
+        return <ExternalSongContextMenu queueItems={items} songs={items} />;
+    }
 
     return (
         <ContextMenu.Content

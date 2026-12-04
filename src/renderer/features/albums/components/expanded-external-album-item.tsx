@@ -15,6 +15,8 @@ import {
     albumToDownloadTarget,
     useExternalAlbumDownload,
 } from '/@/renderer/features/artists/hooks/use-external-album-download';
+import { externalTracksToSongs } from '/@/renderer/features/artists/utils/external-songs';
+import { usePlayer } from '/@/renderer/features/player/context/player-context';
 import { searchQueries } from '/@/renderer/features/search/api/search-api';
 import { useFastAverageColor } from '/@/renderer/hooks';
 import { useSetGlobalExpanded, useShowExternalPlays } from '/@/renderer/store';
@@ -25,7 +27,9 @@ import { ScrollArea } from '/@/shared/components/scroll-area/scroll-area';
 import { Spinner } from '/@/shared/components/spinner/spinner';
 import { TextTitle } from '/@/shared/components/text-title/text-title';
 import { Text } from '/@/shared/components/text/text';
-import { Album, Song } from '/@/shared/types/domain-types';
+import { Album, ExternalAlbumTrack, Song } from '/@/shared/types/domain-types';
+import { Play } from '/@/shared/types/types';
+import { externalSongId } from '/@/shared/utils/external-song';
 
 /** The expanded panel for an album that is not in the library: its tracks and a download button. */
 export const ExpandedExternalAlbumItem = ({ album }: { album: Album }) => {
@@ -62,6 +66,20 @@ export const ExpandedExternalAlbumItem = ({ album }: { album: Album }) => {
     );
     const tracks = useAlbumTrackPlays(songs);
     const allPlays = tracks.map((track) => track.externalPlays);
+
+    const player = usePlayer();
+    const playableSongs = useMemo(
+        () => externalTracksToSongs(album, tracksQuery.data || []),
+        [album, tracksQuery.data],
+    );
+    // Tracks play from the preview cache; one with no known video can only be downloaded.
+    const handlePlayTrack = (track: ExternalAlbumTrack) => {
+        if (!track.videoId) {
+            handleDownloadTrack(track);
+            return;
+        }
+        player.addToQueueByData(playableSongs, Play.NOW, externalSongId(track.videoId));
+    };
 
     if (color.isLoading) {
         return <Spinner container />;
@@ -119,7 +137,7 @@ export const ExpandedExternalAlbumItem = ({ album }: { album: Album }) => {
                                                     [styles.withPlays]: showPlays,
                                                 })}
                                                 key={track.number}
-                                                onDoubleClick={() => handleDownloadTrack(track)}
+                                                onDoubleClick={() => handlePlayTrack(track)}
                                                 size="sm"
                                             >
                                                 <span className={styles.trackNumber}>
@@ -175,6 +193,16 @@ export const ExpandedExternalAlbumItem = ({ album }: { album: Album }) => {
                                 iconProps={{ size: 'xl' }}
                                 onClick={() => handleDownload()}
                                 tooltip={{ label: t('download.action') }}
+                                variant="filled"
+                            />
+                        )}
+                        {playableSongs.length > 0 && (
+                            <ActionIcon
+                                className={artistStyles.externalAlbumDownloadButton}
+                                icon="mediaPlay"
+                                iconProps={{ size: 'xl' }}
+                                onClick={() => player.addToQueueByData(playableSongs, Play.NOW)}
+                                tooltip={{ label: t('player.play') }}
                                 variant="filled"
                             />
                         )}

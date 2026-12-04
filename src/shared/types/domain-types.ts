@@ -281,6 +281,11 @@ export type EndpointDetails = {
     server: ServerListItem;
 };
 
+/** `videoId` is the YouTube Music video the track is played and downloaded from, when known. */
+export type ExternalAlbumTrack = { number: number; title: string; videoId?: string };
+
+export type ExternalAlbumTrackPlays = { plays: number; title: string };
+
 export type ExternalArtistAlbumResult = {
     album: Album;
     popularity: null | number;
@@ -295,9 +300,11 @@ export type ExternalArtistDetail = {
     similarArtists: ExternalArtistSearchResult[];
 };
 
-export type ExternalAlbumTrackPlays = { plays: number; title: string };
-
-export type ExternalAlbumTrack = { number: number; title: string };
+export type ExternalArtistSearchResult = {
+    imageFallbackUrls?: string[];
+    imageUrl: null | string;
+    name: string;
+};
 
 export type ExternalPopularAlbum = {
     artistName: string;
@@ -308,11 +315,8 @@ export type ExternalPopularAlbum = {
     trackCount: number;
 };
 
-export type ExternalArtistSearchResult = {
-    imageFallbackUrls?: string[];
-    imageUrl: null | string;
-    name: string;
-};
+/** A song on YouTube Music found by a search. */
+export type ExternalSongSearchResult = ExternalTopSong & { artistName: string };
 
 /** A popular song of an artist on YouTube Music. `album` is null for a standalone single. */
 export type ExternalTopSong = {

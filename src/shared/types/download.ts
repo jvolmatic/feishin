@@ -10,6 +10,11 @@ export interface DownloadAlbumRequest {
     onlyTitles?: string[];
     /** Tracks with these titles are dropped (already in the library). */
     skipTitles?: string[];
+    /**
+     * The exact YouTube videos to download (the ones played as previews), taken through the
+     * preview cache so a song already listened to is not fetched again. Overrides `items`.
+     */
+    tracks?: DownloadTrack[];
     /** Downloads this single YouTube video instead of looking the album up. */
     videoId?: string;
     year?: null | number;
@@ -26,4 +31,12 @@ export interface DownloadProgress {
     // 'scanning' is renderer-only: the download is done and the server library is updating.
     stage: 'done' | 'downloading' | 'error' | 'processing' | 'resolving' | 'scanning' | 'uploading';
     total?: number;
+}
+
+export interface DownloadTrack {
+    /** Album track number, written to the track tag. */
+    number?: number;
+    /** Lets tracks be filtered by `skipTitles`/`onlyTitles` before they are fetched. */
+    title?: string;
+    videoId: string;
 }

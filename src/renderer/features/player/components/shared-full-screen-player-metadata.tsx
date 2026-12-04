@@ -4,6 +4,7 @@ import { Fragment } from 'react/jsx-runtime';
 
 import styles from './shared-full-screen-player-metadata.module.css';
 
+import { getSongAlbumLink } from '/@/renderer/features/artists/utils/external-songs';
 import {
     useIsRadioActive,
     useRadioPlayer,
@@ -16,6 +17,7 @@ import {
     usePlayerSong,
 } from '/@/renderer/store';
 import { formatPartialIsoDateUTC } from '/@/renderer/utils';
+import { getAlbumArtistPath } from '/@/renderer/utils/external-album';
 import { Badge } from '/@/shared/components/badge/badge';
 import { Group } from '/@/shared/components/group/group';
 import { Stack } from '/@/shared/components/stack/stack';
@@ -31,6 +33,7 @@ export const SharedFullscreenPlayerMetadata = ({
     imageContainerWidth,
 }: SharedFullscreenPlayerMetadataProps) => {
     const currentSong = usePlayerSong();
+    const albumLink = getSongAlbumLink(currentSong);
     const isRadioActive = useIsRadioActive();
     const { metadata: radioMetadata, stationName } = useRadioPlayer();
 
@@ -172,12 +175,7 @@ export const SharedFullscreenPlayerMetadata = ({
                                           <Text
                                               component={Link}
                                               isLink
-                                              to={generatePath(
-                                                  AppRoute.LIBRARY_ALBUM_ARTISTS_DETAIL,
-                                                  {
-                                                      albumArtistId: artist.id,
-                                                  },
-                                              )}
+                                              to={getAlbumArtistPath(artist.id)}
                                           >
                                               {artist.name}
                                           </Text>
@@ -196,9 +194,11 @@ export const SharedFullscreenPlayerMetadata = ({
                                 isLink
                                 overflow="hidden"
                                 size="xl"
-                                to={generatePath(AppRoute.LIBRARY_ALBUMS_DETAIL, {
-                                    albumId: currentSong?.albumId || '',
-                                })}
+                                state={albumLink?.state}
+                                to={
+                                    albumLink?.to ??
+                                    generatePath(AppRoute.LIBRARY_ALBUMS_DETAIL, { albumId: '' })
+                                }
                                 w="100%"
                             >
                                 {currentSong?.album}
