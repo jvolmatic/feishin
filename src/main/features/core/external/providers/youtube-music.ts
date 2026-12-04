@@ -475,6 +475,7 @@ const findAlbumTracks = async (
 
     // Tracks that have a music video come back as that video here, not as the album track.
     return album.songs.map((song, index) => ({
+        duration: song.duration ?? null,
         number: index + 1,
         title: song.name,
         videoId: song.videoId,
@@ -491,7 +492,7 @@ const getAlbumPlaylistTracks = async (playlistId: string): Promise<ExternalAlbum
     const { stdout } = await run(config.ytdlpPath || 'yt-dlp', [
         '--flat-playlist',
         '--print',
-        '%(id)s\t%(title)s',
+        '%(id)s\t%(duration)s\t%(title)s',
         `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
     ]);
 
@@ -499,8 +500,13 @@ const getAlbumPlaylistTracks = async (playlistId: string): Promise<ExternalAlbum
         .split('\n')
         .filter(Boolean)
         .map((line, index) => {
-            const [videoId, ...title] = line.split('\t');
-            return { number: index + 1, title: title.join('\t'), videoId };
+            const [videoId, duration, ...title] = line.split('\t');
+            return {
+                duration: Number(duration) || null,
+                number: index + 1,
+                title: title.join('\t'),
+                videoId,
+            };
         });
 };
 

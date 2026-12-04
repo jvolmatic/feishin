@@ -319,13 +319,13 @@ ipcMain.handle(
                     (): ExternalAlbumTrack[] => [],
                 ),
             ]);
-            const videoIds = new Map(
-                youtubeTracks.map((track) => [normalizeTrackKey(track.title), track.videoId]),
+            const videos = new Map(
+                youtubeTracks.map((track) => [normalizeTrackKey(track.title), track]),
             );
-            return tracks.map((track) => ({
-                ...track,
-                videoId: videoIds.get(normalizeTrackKey(track.title)),
-            }));
+            return tracks.map((track) => {
+                const video = videos.get(normalizeTrackKey(track.title));
+                return { ...track, duration: video?.duration, videoId: video?.videoId };
+            });
         } catch (error) {
             log.warn('Failed to fetch external album tracks', error);
             return [];

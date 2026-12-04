@@ -127,7 +127,7 @@ export const externalTracksToSongs = (album: Album, tracks: ExternalAlbumTrack[]
                 albumId: album.id,
                 artistId: album.albumArtists[0]?.id ?? `external:${album.albumArtistName}`,
                 artistName: album.albumArtistName,
-                duration: null,
+                duration: track.duration ?? null,
                 imageUrl: album.imageUrl,
                 title: track.title,
                 trackNumber: track.number,

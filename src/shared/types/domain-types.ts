@@ -282,7 +282,13 @@ export type EndpointDetails = {
 };
 
 /** `videoId` is the YouTube Music video the track is played and downloaded from, when known. */
-export type ExternalAlbumTrack = { number: number; title: string; videoId?: string };
+export type ExternalAlbumTrack = {
+    // Seconds, of the video the track plays from.
+    duration?: null | number;
+    number: number;
+    title: string;
+    videoId?: string;
+};
 
 export type ExternalAlbumTrackPlays = { plays: number; title: string };
 
