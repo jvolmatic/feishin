@@ -62,7 +62,7 @@ const SCAN_MAX_POLLS = 30;
 const OPEN_ARTIST_ATTEMPTS = 10;
 const OPEN_ARTIST_RETRY_MS = 3000;
 
-const sleep =(ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Asks the server to scan, waits at least 5 seconds, waits for the scan to end, then refetches

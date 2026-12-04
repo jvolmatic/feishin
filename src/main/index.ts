@@ -1195,7 +1195,9 @@ if (!singleInstance) {
             session.defaultSession.webRequest.onBeforeSendHeaders(
                 { urls: ['https://*.googleusercontent.com/*', 'https://*.ggpht.com/*'] },
                 (details, callback) => {
-                    const { Origin, Referer, ...requestHeaders } = details.requestHeaders;
+                    const requestHeaders = { ...details.requestHeaders };
+                    delete requestHeaders.Origin;
+                    delete requestHeaders.Referer;
                     callback({ requestHeaders });
                 },
             );
